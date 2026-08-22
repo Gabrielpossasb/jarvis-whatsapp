@@ -49,6 +49,11 @@ async function irParaEstoque(page) {
   // sidebar no desktop + título do header) e derrubaria o modo estrito.
   // A aba só existe depois que a página monta e chama setCfg.
   await expect(page.getByTestId("aba-estoque")).toBeVisible();
+  // E espera os produtos chegarem do Supabase: as abas montam vazias antes da
+  // resposta, então medir aqui daria "layout ok" de uma tela sem conteúdo — e
+  // as asserções das outras abas viravam corrida com a rede.
+  await expect(page.getByRole("button", { name: /Registrar venda de/ }).first())
+    .toBeVisible({ timeout: 15_000 });
 }
 
 test.describe("Polpa SH — layout", () => {
@@ -110,7 +115,10 @@ test.describe("aba Tabela troca de forma por breakpoint", () => {
     await irParaEstoque(page);
     await page.getByTestId("aba-tabela").click();
 
-    await expect(page.getByText("PRODUTO", { exact: true })).toHaveCount(0);
+    // Visibilidade, não contagem: `hidden sm:block` mantém a grade no DOM e só
+    // esconde por CSS, então toHaveCount(0) aqui passava por acidente — quando a
+    // asserção corria antes do React renderizar a aba.
+    await expect(page.getByText("PRODUTO", { exact: true })).not.toBeVisible();
     await expect(page.getByText("COMPRA", { exact: true }).first()).toBeVisible();
   });
 
