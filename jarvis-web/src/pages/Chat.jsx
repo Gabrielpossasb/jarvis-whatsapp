@@ -39,6 +39,11 @@ export default function Chat({ messages, setMessages }) {
   const [modalMsg, setModalMsg] = useState(null);
   const [modalMsgConteudo, setModalMsgConteudo] = useState(null); // mantém o conteúdo visível durante a animação de saída
   if (modalMsg && modalMsg !== modalMsgConteudo) setModalMsgConteudo(modalMsg);
+  // Ponteiro grosso = teclado virtual. Lá o Enter tem que quebrar linha (não há
+  // Shift+Enter no teclado do celular), então enviar fica só no botão.
+  const [ehToque] = useState(
+    () => typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches
+  );
   const oneSignalRef = useRef(null);
 
   function showAlert(titulo, corpo) {
@@ -268,21 +273,44 @@ export default function Chat({ messages, setMessages }) {
     }
   }
 
-  function onFileChange(e) {
-    const file = e.target.files[0];
+  function carregarArquivo(file) {
     if (!file) return;
     // iOS às vezes envia file.type vazio para PDFs — infere pelo nome
-    const ext = file.name.split(".").pop()?.toLowerCase();
+    const ext = file.name?.split(".").pop()?.toLowerCase();
     const EXT_MAP = { pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp" };
     const mimetype = (file.type && file.type !== "application/octet-stream") ? file.type : (EXT_MAP[ext] || file.type);
     const reader = new FileReader();
     reader.onload = ev => setPreview({
       base64: ev.target.result.split(",")[1],
       mimetype,
-      name: file.name,
+      // Print screen chega sem nome em alguns navegadores
+      name: file.name || `imagem.${mimetype?.split("/")[1] || "png"}`,
     });
     reader.readAsDataURL(file);
   }
+
+  function onFileChange(e) {
+    carregarArquivo(e.target.files[0]);
+  }
+
+  // Colar imagem (Ctrl+V, print screen, "copiar imagem" de outro site) cai no
+  // mesmo preview do botão "+". Ouve na janela, não no textarea, para funcionar
+  // mesmo sem o cursor estar no campo.
+  useEffect(() => {
+    function onPaste(e) {
+      for (const item of e.clipboardData?.items || []) {
+        if (item.kind !== "file" || !item.type.startsWith("image/")) continue;
+        const file = item.getAsFile();
+        if (!file) continue;
+        // Sem isso, alguns navegadores colam o nome do arquivo como texto
+        e.preventDefault();
+        carregarArquivo(file);
+        return;
+      }
+    }
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, []);
 
   function formatarWhatsApp(texto) {
     return texto
@@ -414,7 +442,13 @@ export default function Chat({ messages, setMessages }) {
             ref={textareaRef}
             value={input}
             onChange={e => setInput(e.target.value)}
-            onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(); } }}
+            onKeyDown={e => {
+              // No celular o Enter quebra linha e só o botão envia; no desktop
+              // Enter envia e Shift+Enter quebra linha.
+              if (ehToque || e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              enviar();
+            }}
             placeholder={placeholder}
             disabled={loading}
             rows={1}
@@ -454,9 +488,10 @@ export default function Chat({ messages, setMessages }) {
             </button>
 
             {/* Botão Enviar */}
+            {/* onClick={enviar} passaria o evento de clique como `textoForcado` */}
             <button
-              onClick={enviar}
-              disabled={loading || transcrevendo}
+              onClick={() => enviar()}
+              disabled={loading || transcrevendo || (!input.trim() && !preview)}
               className="px-4 py-2 bg-roxo-700 hover:bg-roxo-600 disabled:opacity-50 rounded-2xl text-sm font-semibold text-white transition-colors ml-1">
               Enviar
             </button>
