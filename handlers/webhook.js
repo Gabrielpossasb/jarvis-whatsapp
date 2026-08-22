@@ -431,7 +431,7 @@ async function processarMensagem(texto, remoteJid, canal = "whatsapp") {
       if (falhouDeNovo) {
         await responder("🤔 Ainda não consegui entender — manda a mensagem completa de novo?");
       } else {
-        const r = await despacharEventoFaculdade(eventoFac2, remoteJid, textoCombinado);
+        const r = await despacharEventoFaculdade(eventoFac2, remoteJid, textoCombinado, { podePerguntar: false });
         await responder(r.texto, r.opcoes);
       }
       return { texto: respostas.join("\n\n"), opcoes: opcoesFinais };

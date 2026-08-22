@@ -48,7 +48,24 @@ function datasNoIntervalo(dataInicioISO, dataFimISO, diaSemana) {
   return datas;
 }
 
-async function processarEventoFaculdadeUnico(evento) {
+// Prova/atividade sem matéria vira órfã: some da média, do detalhe da disciplina e
+// do card da aula na semana. Melhor perguntar do que gravar solta.
+const TIPOS_EXIGEM_DISCIPLINA = ["prova", "atividade"];
+
+async function processarEventoFaculdadeUnico(evento, remoteJid, texto, { podePerguntar = true } = {}) {
+  if (podePerguntar && !evento.disciplina && TIPOS_EXIGEM_DISCIPLINA.includes(evento.tipo)) {
+    await salvarEstado(remoteJid, "esclarecimento", { tipoOrigem: "evento_faculdade", textoOriginal: texto, contextoParcial: null });
+    const disciplinas = await buscarDisciplinas();
+    return {
+      texto: [
+        `📝 Anotei *${evento.titulo}* em ${ddmm(evento.data)}, mas de qual matéria é?`,
+        ``,
+        ...disciplinas.map(d => `- ${d}`),
+      ].join("\n"),
+      opcoes: { botoes: disciplinas.slice(0, 6), dica: "Responda só com o nome da matéria." },
+    };
+  }
+
   const row = {
     tipo: evento.tipo,
     disciplina: evento.disciplina || null,
@@ -61,14 +78,14 @@ async function processarEventoFaculdadeUnico(evento) {
   if (error) throw error;
 
   const TIPOS_EMOJI = { prova: "📝 Prova", atividade: "📋 Atividade", ead: "💻 EAD", aviso: "📢 Aviso" };
-  const texto = [
+  const resposta = [
     `✅ *Evento registrado!*`, ``,
     `${TIPOS_EMOJI[evento.tipo] || "📅"}: *${evento.titulo}*`,
     evento.disciplina ? `📚 ${evento.disciplina}` : "",
     `📅 ${ddmm(evento.data)}${evento.hora ? ` às ${evento.hora.slice(0, 5)}` : ""}`,
     ``, `_Abra a aba Faculdade para ver todos os eventos._`,
   ].filter(Boolean).join("\n");
-  return { texto };
+  return { texto: resposta };
 }
 
 // Aplica um evento (ex: EAD) a TODAS as ocorrências de uma disciplina num período — pede confirmação antes de gravar
@@ -185,7 +202,8 @@ async function processarEventoFaculdadeAula(evento, remoteJid) {
 }
 
 // Despacha o resultado de extrairEventoFaculdadeIA pelos 6 modos — usado tanto no fluxo normal quanto no reprocessamento após esclarecimento
-async function despacharEventoFaculdade(eventoFac, remoteJid, texto) {
+// (no reprocessamento vem podePerguntar:false, senão a pergunta pela disciplina se repetiria em loop)
+async function despacharEventoFaculdade(eventoFac, remoteJid, texto, opcoes = {}) {
   if (eventoFac.modo === "nao_suportado") {
     await salvarEstado(remoteJid, "esclarecimento", { tipoOrigem: "evento_faculdade", textoOriginal: texto, contextoParcial: null });
     return { texto: `🤔 Entendi que é sobre faculdade, mas ${eventoFac.motivo}. Pode reformular?` };
@@ -198,13 +216,21 @@ async function despacharEventoFaculdade(eventoFac, remoteJid, texto) {
   } else if (eventoFac.modo === "aula") {
     return processarEventoFaculdadeAula(eventoFac, remoteJid);
   }
-  return processarEventoFaculdadeUnico(eventoFac);
+  return processarEventoFaculdadeUnico(eventoFac, remoteJid, texto, opcoes);
 }
 
 // Explode o plano extraído de uma foto/PDF (vários eventos + fórmula opcional) e pede confirmação antes de gravar
 async function processarPlanoFaculdade(plano, remoteJid) {
+  // Num plano de ensino a disciplina aparece uma vez no cabeçalho e as linhas trazem
+  // só "P1", "L3"... — sem esse fallback cada evento era gravado com disciplina null.
+  const disciplinasNoPlano = [...new Set(
+    (plano.eventos || []).map(e => e.disciplina).filter(Boolean)
+  )];
+  const disciplinaPadrao = plano.disciplina_documento
+    || (disciplinasNoPlano.length === 1 ? disciplinasNoPlano[0] : null);
+
   const eventos = (plano.eventos || []).map(e => ({
-    tipo: e.tipo, disciplina: e.disciplina || null, titulo: e.titulo, data: e.data, hora: e.hora || null, concluido: false,
+    tipo: e.tipo, disciplina: e.disciplina || disciplinaPadrao || null, titulo: e.titulo, data: e.data, hora: e.hora || null, concluido: false,
   }));
   const aulas = (plano.aulas || []).map(a => ({
     disciplina: a.disciplina, professor: a.professor || null, turma: a.turma || null,
@@ -224,7 +250,8 @@ async function processarPlanoFaculdade(plano, remoteJid) {
     linhas.push(`📚 ${a.disciplina} — ${DIAS_SEMANA_NOME[a.dia]}, ${a.inicio}–${a.fim}${a.local ? ` — ${a.local}` : ""}`);
   }
   for (const e of eventos) {
-    linhas.push(`${TIPOS_EMOJI[e.tipo] || "📅"} ${e.titulo}${e.disciplina ? ` — ${e.disciplina}` : ""} (${ddmm(e.data)})`);
+    const disc = e.disciplina ? ` — ${e.disciplina}` : " — ⚠️ _sem matéria_";
+    linhas.push(`${TIPOS_EMOJI[e.tipo] || "📅"} ${e.titulo}${disc} (${ddmm(e.data)})`);
   }
   if (plano.formula) {
     linhas.push(``, `📐 Fórmula de ${plano.formula.disciplina}: _${plano.formula.formula_media}_`);

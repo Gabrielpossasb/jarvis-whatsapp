@@ -536,6 +536,7 @@ ${listaDisciplinas}
 
 Responda APENAS com JSON válido, sem markdown:
 {
+  "disciplina_documento": "nome exato da disciplina de que trata o documento inteiro, ou null",
   "eventos": [
     {"tipo":"prova"|"atividade"|"ead"|"aviso","disciplina":"nome exato ou null","titulo":"título descritivo","data":"YYYY-MM-DD","hora":"HH:MM:SS ou null"}
   ],
@@ -545,6 +546,8 @@ Responda APENAS com JSON válido, sem markdown:
   ]
 }
 Regras:
+- IMPORTANTE — plano de ensino e cronograma normalmente tratam de UMA disciplina só, nomeada no cabeçalho, e as linhas da tabela trazem apenas o rótulo da avaliação ("P1", "P2", "L3"). Nesse caso preencha "disciplina_documento" com essa disciplina do cabeçalho: ela vale para todos os eventos. Só use "disciplina_documento": null quando o documento realmente misturar várias disciplinas (ex: grade semanal)
+- No "titulo" de cada evento, prefira o rótulo junto do que ele é ("P1 — Prova 1", "L3 — Lista de exercícios") em vez do rótulo sozinho
 - "trabalho" e "lista de exercícios" → tipo "atividade"
 - Se a imagem for uma grade/horário semanal, uma linha em "aulas" pra cada ocorrência (se a matéria tem 2 horários na semana, são 2 itens em "aulas", um por dia)
 - Pra "aulas", a disciplina NÃO precisa estar na lista já cadastrada — é normal ser uma matéria nova (troca de semestre)
@@ -565,9 +568,12 @@ Regras:
 
   try {
     const parsed = JSON.parse(response.choices[0].message.content.trim());
-    return { eventos: parsed.eventos || [], formula: parsed.formula || null, aulas: parsed.aulas || [] };
+    return {
+      disciplina_documento: parsed.disciplina_documento || null,
+      eventos: parsed.eventos || [], formula: parsed.formula || null, aulas: parsed.aulas || [],
+    };
   } catch {
-    return { eventos: [], formula: null, aulas: [] };
+    return { disciplina_documento: null, eventos: [], formula: null, aulas: [] };
   }
 }
 
