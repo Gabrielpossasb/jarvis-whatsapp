@@ -1,0 +1,26 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm test*)",
+      "Bash(npx playwright test*)",
+      "PowerShell(npm test*)",
+      "PowerShell(npm run lint*)",
+      "PowerShell(npm run build*)",
+      "PowerShell(npm run test:e2e*)",
+      "PowerShell(npm run test:e2e:ui*)",
+      "PowerShell(npx jest*)",
+      "PowerShell(npx eslint *)",
+      "PowerShell(npx vite build*)",
+      "PowerShell(npx playwright test*)",
+      "PowerShell(Select-Object *)",
+      "PowerShell(Select-String *)",
+      "PowerShell(ForEach-Object *)",
+      "PowerShell(Where-Object *)",
+      "PowerShell(Measure-Object *)",
+      "PowerShell(Get-ChildItem *)",
+      "PowerShell(Get-Content *)",
+      "PowerShell(Set-Location *)",
+      "PowerShell(cd *)"
+    ]
+  }
+}
