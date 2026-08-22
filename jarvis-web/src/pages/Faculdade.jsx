@@ -36,6 +36,12 @@ function semanaDeOffset(off) {
 }
 
 function toISO(d) { return d.toISOString().slice(0, 10); }
+// toISO(new Date()) erra o dia depois das 20h no fuso do Brasil (toISOString é UTC).
+// Para "hoje" o cálculo tem que ser pelos componentes locais.
+function hojeLocalISO() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 function ehHoje(d) { return d.toDateString() === new Date().toDateString(); }
 function fmtDMM(s) {
   if (!s) return "";
@@ -47,6 +53,49 @@ const FORM_INICIAL = {
   tipo: "prova", disciplina: "", titulo: "",
   data: new Date().toISOString().slice(0, 10), hora: "", descricao: "",
 };
+
+// Chip de "cadastrado" vs "faltando" usado na aba Matérias. Verde é informação
+// neutra (já está lá), âmbar é pendência — nada aqui é erro, só falta preencher.
+function Marca({ ok, txtOk, txtFalta }) {
+  return (
+    <span className={`text-[10px] px-1.5 py-0.5 rounded-full whitespace-nowrap ${
+      ok ? "bg-emerald-500/12 text-emerald-400" : "bg-amber-500/15 text-amber-400"
+    }`}>
+      {ok ? txtOk : txtFalta}
+    </span>
+  );
+}
+
+// Card da lista de eventos. Prova/atividade sem matéria ganha aviso: ela não
+// entra na média nem aparece no detalhe da disciplina enquanto ficar solta.
+function CardEvento({ e, onAbrir, passado = false }) {
+  const tc = TIPO_CFG[e.tipo] ?? TIPO_CFG.aviso;
+  const semMateria = !e.disciplina && (e.tipo === "prova" || e.tipo === "atividade");
+  return (
+    <button onClick={() => onAbrir({ modo: "view", ev: e })}
+      className={`text-left bg-cinza-900 rounded-xl p-3 border transition-all hover:border-cinza-700 ${
+        semMateria ? "border-amber-500/30" : "border-cinza-800"
+      } ${e.concluido || passado ? "opacity-50" : ""}`}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 mb-1 flex-wrap">
+            <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${tc.badge}`}>{tc.icon} {tc.label}</span>
+            {e.disciplina && <span className="text-[10px] text-cinza-350 truncate max-w-[180px]">{e.disciplina}</span>}
+            {semMateria && (
+              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-400">⚠️ sem matéria</span>
+            )}
+          </div>
+          <div className={`text-sm font-medium text-cinza-50 ${e.concluido ? "line-through" : ""}`}>{e.titulo}</div>
+          {e.descricao && <div className="text-xs text-cinza-200 mt-0.5 line-clamp-1">{e.descricao}</div>}
+        </div>
+        <div className="text-right shrink-0">
+          <div className="text-xs font-medium text-cinza-200">{fmtDMM(e.data)}</div>
+          {e.hora && <div className="text-[11px] text-cinza-350 tabular-nums">{e.hora.slice(0, 5)}</div>}
+        </div>
+      </div>
+    </button>
+  );
+}
 
 // ─── Componente principal ─────────────────────────────────────────────────────
 export default function Faculdade() {
@@ -60,6 +109,7 @@ export default function Faculdade() {
   const [form, setForm] = useState(FORM_INICIAL);
   const [salvando, setSalvando] = useState(false);
   const [aulas, setAulas] = useState([]);
+  const [disciplinasInfo, setDisciplinasInfo] = useState([]); // faculdade_disciplinas — só a fórmula por enquanto
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState(null);
   const [detalheMedia, setDetalheMedia] = useState(null); // { loading, data } — pra aba de detalhe da disciplina
@@ -77,12 +127,14 @@ export default function Faculdade() {
   }
 
   async function carregar() {
-    const [{ data: evData }, { data: aulasData }] = await Promise.all([
+    const [{ data: evData }, { data: aulasData }, { data: discData }] = await Promise.all([
       supabase.from("faculdade_eventos").select("*").order("data").order("hora", { nullsFirst: true }),
       supabase.from("faculdade_aulas").select("*").eq("ativo", true).order("dia").order("inicio"),
+      supabase.from("faculdade_disciplinas").select("nome, formula_media"),
     ]);
     if (evData) setEventos(evData);
     if (aulasData) setAulas(aulasData);
+    if (discData) setDisciplinasInfo(discData);
   }
 
   useEffect(() => {
@@ -167,6 +219,7 @@ export default function Faculdade() {
 
   const dias = useMemo(() => semanaDeOffset(semanaOff), [semanaOff]);
   const disciplinas = useMemo(() => [...new Set(aulas.map(a => a.disciplina))].sort(), [aulas]);
+  const hojeISO = hojeLocalISO();
 
   // ── Header ────────────────────────────────────────────────────────
   useEffect(() => {
@@ -228,13 +281,19 @@ export default function Faculdade() {
   }
 
   // ── Aba Eventos ────────────────────────────────────────────────
-  const eventosFiltrados = useMemo(() =>
-    eventos.filter(e => {
+  // O cron marca como concluído o que passou da data (00:10), mas separar aqui
+  // também mantém a lista organizada durante o dia em que o evento acontece.
+  const { proximos: eventosProximos, passados: eventosPassados } = useMemo(() => {
+    const visiveis = eventos.filter(e => {
       if (!mostrarFeitos && e.concluido) return false;
       if (filtroTipo !== "todos" && e.tipo !== filtroTipo) return false;
       return true;
-    }),
-  [eventos, filtroTipo, mostrarFeitos]);
+    });
+    return {
+      proximos: visiveis.filter(e => e.data >= hojeISO),
+      passados: visiveis.filter(e => e.data < hojeISO).reverse(),
+    };
+  }, [eventos, filtroTipo, mostrarFeitos, hojeISO]);
 
   async function toggleConcluido(ev) {
     const novo = !ev.concluido;
@@ -282,6 +341,39 @@ export default function Faculdade() {
       .map(([nome, slots]) => [nome, slots.sort((a, b) => a.dia - b.dia || a.inicio.localeCompare(b.inicio))])
       .sort((a, b) => a[0].localeCompare(b[0]));
   }, [aulas]);
+
+  // O que já está cadastrado e o que falta em cada matéria — avaliações, notas
+  // lançadas e fórmula da média. É o que a marcação na aba Matérias mostra.
+  const statusPorMateria = useMemo(() => {
+    const formulas = new Map(disciplinasInfo.map(d => [d.nome, d.formula_media]));
+    const mapa = new Map();
+    for (const [nome] of materiasAgrupadas) {
+      const avaliacoes = eventos.filter(e => e.disciplina === nome && (e.tipo === "prova" || e.tipo === "atividade"));
+      mapa.set(nome, {
+        avaliacoes: avaliacoes.length,
+        // Nota só faz sentido depois que a avaliação aconteceu — cobrar nota de
+        // prova futura marcaria tudo como "faltando" o semestre inteiro.
+        aguardandoNota: avaliacoes.filter(e => e.nota === null || e.nota === undefined).filter(e => e.data < hojeISO).length,
+        comNota: avaliacoes.filter(e => e.nota !== null && e.nota !== undefined).length,
+        formula: formulas.get(nome) || null,
+      });
+    }
+    return mapa;
+  }, [materiasAgrupadas, eventos, disciplinasInfo, hojeISO]);
+
+  // Eventos sem matéria — ficam invisíveis na média e no detalhe da disciplina,
+  // então a aba Matérias avisa em vez de deixar passar
+  const eventosOrfaos = useMemo(() =>
+    eventos.filter(e => !e.disciplina && (e.tipo === "prova" || e.tipo === "atividade")),
+  [eventos]);
+
+  async function definirDisciplina(ev, nome) {
+    const valor = nome || null;
+    setEventos(list => list.map(x => x.id === ev.id ? { ...x, disciplina: valor } : x));
+    const { error } = await supabase.from("faculdade_eventos").update({ disciplina: valor }).eq("id", ev.id);
+    if (error) { showToast("Erro ao vincular matéria", false); await carregar(); return; }
+    showToast(valor ? `Vinculado a ${valor} ✓` : "Matéria removida");
+  }
 
   function abrirNovaMateria(base) {
     setMateriaForm(base
@@ -484,32 +576,22 @@ export default function Faculdade() {
               </button>
             </div>
 
-            {eventosFiltrados.length === 0 && (
+            {eventosProximos.length === 0 && eventosPassados.length === 0 && (
               <div className="text-center text-cinza-300 text-sm py-10">Nenhum evento</div>
             )}
 
-            {eventosFiltrados.map(e => {
-              const tc = TIPO_CFG[e.tipo] ?? TIPO_CFG.aviso;
-              return (
-                <button key={e.id} onClick={() => abrirModal({ modo: "view", ev: e })}
-                  className={`text-left bg-cinza-900 rounded-xl p-3 border border-cinza-800 hover:border-cinza-700 transition-all ${e.concluido ? "opacity-50" : ""}`}>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1 flex-wrap">
-                        <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${tc.badge}`}>{tc.icon} {tc.label}</span>
-                        {e.disciplina && <span className="text-[10px] text-cinza-350 truncate max-w-[180px]">{e.disciplina}</span>}
-                      </div>
-                      <div className={`text-sm font-medium text-cinza-50 ${e.concluido ? "line-through" : ""}`}>{e.titulo}</div>
-                      {e.descricao && <div className="text-xs text-cinza-200 mt-0.5 line-clamp-1">{e.descricao}</div>}
-                    </div>
-                    <div className="text-right shrink-0">
-                      <div className="text-xs font-medium text-cinza-200">{fmtDMM(e.data)}</div>
-                      {e.hora && <div className="text-[11px] text-cinza-350 tabular-nums">{e.hora.slice(0, 5)}</div>}
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
+            {eventosProximos.map(e => <CardEvento key={e.id} e={e} onAbrir={abrirModal} />)}
+
+            {eventosPassados.length > 0 && (
+              <>
+                <div className="flex items-center gap-2 mt-2">
+                  <div className="h-px flex-1 bg-cinza-850" />
+                  <span className="text-[11px] font-semibold tracking-widest text-cinza-350 uppercase">Já passaram</span>
+                  <div className="h-px flex-1 bg-cinza-850" />
+                </div>
+                {eventosPassados.map(e => <CardEvento key={e.id} e={e} onAbrir={abrirModal} passado />)}
+              </>
+            )}
           </div>
         )}
 
@@ -519,13 +601,54 @@ export default function Faculdade() {
             {materiasAgrupadas.length === 0 && (
               <div className="text-center text-cinza-300 text-sm py-10">Nenhuma matéria cadastrada — toque em "+ Matéria" pra começar.</div>
             )}
-            {materiasAgrupadas.map(([nome, slots]) => (
+            {eventosOrfaos.length > 0 && (
+              <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3">
+                <div className="text-xs text-amber-400 font-medium mb-1">
+                  ⚠️ {eventosOrfaos.length} avaliação(ões) sem matéria
+                </div>
+                <div className="text-[11px] text-cinza-200 leading-relaxed mb-2">
+                  Não entram na média nem aparecem no detalhe da disciplina. Toque para escolher a matéria.
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {eventosOrfaos.map(e => (
+                    <button key={e.id} onClick={() => abrirModal({ modo: "view", ev: e })}
+                      className="text-[11px] px-2 py-1 rounded-lg bg-cinza-900 border border-cinza-700 text-cinza-100 hover:border-amber-500/50 transition-colors">
+                      {TIPO_CFG[e.tipo]?.icon} {e.titulo} · {fmtDMM(e.data)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {materiasAgrupadas.map(([nome, slots]) => {
+              const st = statusPorMateria.get(nome);
+              return (
               <div key={nome} className="bg-cinza-900 rounded-xl border border-cinza-800 p-3" style={{ borderLeftColor: slots[0].cor, borderLeftWidth: 3 }}>
                 <div className="flex items-start justify-between gap-2 mb-1.5">
                   <div className="text-sm font-medium text-cinza-50">{nome}</div>
                   <button onClick={() => setConfirmAcao({ tipo: "materia", alvo: nome, label: `Excluir *${nome}* e todos os seus horários?` })}
                     className="text-[11px] text-red-400 hover:text-red-300 shrink-0">Excluir matéria</button>
                 </div>
+
+                {/* O que já está cadastrado nesta matéria e o que falta */}
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  <Marca ok={st.avaliacoes > 0}
+                    txtOk={`📝 ${st.avaliacoes} avaliaç${st.avaliacoes !== 1 ? "ões" : "ão"}`}
+                    txtFalta="📝 sem provas" />
+                  {/* Sem avaliação nenhuma o chip de nota não diz nada — o que falta
+                      ali é cadastrar as provas, e o chip anterior já avisa isso */}
+                  {st.avaliacoes > 0 && (
+                    <Marca ok={st.aguardandoNota === 0}
+                      txtOk={st.comNota > 0 ? `🎯 ${st.comNota} nota${st.comNota !== 1 ? "s" : ""}` : "🎯 nenhuma vencida"}
+                      txtFalta={`🎯 ${st.aguardandoNota} nota${st.aguardandoNota !== 1 ? "s" : ""} a lançar`} />
+                  )}
+                  <Marca ok={!!st.formula} txtOk="📐 fórmula" txtFalta="📐 sem fórmula" />
+                  <button onClick={() => abrirDisciplina(nome)}
+                    className="text-[10px] px-1.5 py-0.5 rounded-full border border-cinza-700 text-cinza-200 hover:border-roxo-700 hover:text-roxo-400 transition-colors">
+                    detalhes →
+                  </button>
+                </div>
+
                 <div className="flex flex-col gap-1">
                   {slots.map(a => (
                     <div key={a.id} className="flex items-center justify-between gap-2 text-xs text-cinza-300">
@@ -540,7 +663,8 @@ export default function Faculdade() {
                 </div>
                 <button onClick={() => abrirNovaMateria(slots[0])} className="text-[11px] text-roxo-400 hover:text-roxo-300 mt-1.5">+ horário</button>
               </div>
-            ))}
+              );
+            })}
 
             <button onClick={() => abrirNovaMateria(null)}
               className="w-full py-2.5 rounded-xl text-sm font-medium border border-dashed border-cinza-700 text-cinza-200 hover:border-roxo-700 hover:text-roxo-400 transition-all">
@@ -564,17 +688,36 @@ export default function Faculdade() {
       {/* ═══ MODAL: VER EVENTO ══════════════════════════════════════ */}
       <Modal open={modal?.modo === "view"} onClose={() => setModal(null)} align="bottom">
         {modalConteudo?.modo === "view" && (() => {
-          const e = modalConteudo.ev;
+          // Lê da lista, não do snapshot de abertura: sem isso o select de matéria
+          // não refletiria a troca que acabou de ser salva.
+          const e = eventos.find(x => x.id === modalConteudo.ev.id) || modalConteudo.ev;
           const tc = TIPO_CFG[e.tipo] ?? TIPO_CFG.aviso;
           return (
             <div className="w-full max-w-sm mx-auto bg-cinza-900 border border-cinza-700 rounded-2xl p-5 flex flex-col gap-4">
               <div className="flex items-start justify-between gap-2">
                 <div className="flex-1 min-w-0">
                   <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${tc.badge}`}>{tc.icon} {tc.label}</span>
-                  {e.disciplina && <div className="text-xs text-cinza-200 mt-1">{e.disciplina}</div>}
                   <div className="text-base font-semibold text-cinza-50 mt-1 leading-snug">{e.titulo}</div>
                 </div>
                 <button onClick={() => setModal(null)} className="text-cinza-350 hover:text-cinza-50 text-2xl leading-none shrink-0">×</button>
+              </div>
+
+              {/* Matéria editável: é aqui que se conserta um evento que entrou solto */}
+              <div>
+                <div className="text-xs text-cinza-200 mb-1.5">
+                  Matéria
+                  {!e.disciplina && (e.tipo === "prova" || e.tipo === "atividade") && (
+                    <span className="text-amber-400"> · sem matéria, não entra na média</span>
+                  )}
+                </div>
+                <select value={e.disciplina || ""}
+                  onChange={ev => definirDisciplina(e, ev.target.value)}
+                  className={`w-full bg-cinza-950 border rounded-xl px-3 py-2 text-sm text-cinza-50 outline-none focus:border-roxo-700 appearance-none ${
+                    e.disciplina ? "border-cinza-700" : "border-amber-500/40"
+                  }`}>
+                  <option value="">— nenhuma —</option>
+                  {disciplinas.map(d => <option key={d} value={d}>{d}</option>)}
+                </select>
               </div>
 
               <div className="flex gap-4 text-xs text-cinza-200">
