@@ -201,6 +201,27 @@ async function verificarTarefasEsquecidas() {
   await enviarMensagem(CONFIG.NUMERO_AUTORIZADO, msg);
 }
 
+// ── Concluir eventos de faculdade cuja data já passou (00:10) ────
+// Prova que já aconteceu não é mais compromisso. Sem isso a aba Eventos
+// acumulava o semestre inteiro numa lista só, misturando o que passou com o
+// que vem. Só mexe em quem ainda está em aberto — reabrir manualmente um
+// evento antigo volta a fechá-lo na madrugada seguinte, é esperado.
+async function concluirEventosPassados() {
+  const { supabase } = require("../services/supabase");
+  const agr = agora();
+  const isoHoje = `${agr.getFullYear()}-${String(agr.getMonth() + 1).padStart(2, "0")}-${String(agr.getDate()).padStart(2, "0")}`;
+
+  const { data, error } = await supabase
+    .from("faculdade_eventos")
+    .update({ concluido: true })
+    .lt("data", isoHoje)
+    .eq("concluido", false)
+    .select("id");
+
+  if (error) throw error;
+  console.log(`📚 ${(data || []).length} evento(s) de faculdade concluído(s) por data`);
+}
+
 // ── Limpar logs antigos toda madrugada às 00:05 ──────────────────
 async function limparLogsAntigos() {
   const { supabase } = require("../services/supabase");
@@ -234,8 +255,9 @@ function iniciarCronJobs(config = {}) {
   _reagendar("tarefas-esquecidas","0 9 * * 1",        () => executarComLog("tarefas-esquecidas", verificarTarefasEsquecidas), tz);
   _reagendar("limpar-estados",    "1 0 * * *",        () => executarComLog("limpar-estados", limparEstadosAntigos), tz);
   _reagendar("limpar-logs",       "5 0 * * *",        () => executarComLog("limpar-logs", limparLogsAntigos), tz);
+  _reagendar("eventos-passados",  "10 0 * * *",       () => executarComLog("eventos-passados", concluirEventosPassados), tz);
 
-  console.log(`✅ Cron jobs: resumo/gastos ${hora}h | lembretes 15min | vencidas 20h | esquecidas seg 9h | limpeza 00:01/05 [tz: ${tz}]`);
+  console.log(`✅ Cron jobs: resumo/gastos ${hora}h | lembretes 15min | vencidas 20h | esquecidas seg 9h | limpeza 00:01/05 | eventos passados 00:10 [tz: ${tz}]`);
 }
 
 function atualizarCronJobs(config) {
