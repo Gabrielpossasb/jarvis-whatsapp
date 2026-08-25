@@ -204,12 +204,11 @@ export default function Estoque() {
   // única atualização em vez de duas movimentações separadas.
   async function registrarMovimentacao(produto, { tipo, quantidade, pessoa, obs }) {
     if (tipo === "transferencia") {
-      if (quantidade > Number(produto.estoque_atual_camara)) {
-        showToast("Câmara fria não tem esse saldo", false);
-        return false;
-      }
+      // Sem piso em zero, pelo mesmo motivo do freezer: transferência anterior
+      // à contagem da câmara deixa o saldo negativo, e é justamente isso que
+      // sinaliza que falta lançar a entrada do pedido.
       const novoFreezer = Number(produto.estoque_atual) + quantidade;
-      const novoCamara = Math.max(0, Number(produto.estoque_atual_camara) - quantidade);
+      const novoCamara = Number(produto.estoque_atual_camara) - quantidade;
 
       const [{ error: e1 }, { error: e2 }] = await Promise.all([
         supabase.from("estoque_movimentacoes").insert({
@@ -339,12 +338,6 @@ export default function Estoque() {
     if (itensAtivos.length === 0) return false;
 
     if (tipo === "transferencia") {
-      const semSaldo = itensAtivos.find(p => itens[p.id] > Number(p.estoque_atual_camara));
-      if (semSaldo) {
-        showToast(`Câmara fria não tem saldo suficiente de ${semSaldo.nome}`, false);
-        return false;
-      }
-
       const agora = new Date().toISOString();
       const insertsMovs = itensAtivos.map(p => ({
         produto_id: p.id,
@@ -363,7 +356,7 @@ export default function Estoque() {
 
       await Promise.all(itensAtivos.map(p => {
         const novoFreezer = Number(p.estoque_atual) + itens[p.id];
-        const novoCamara = Math.max(0, Number(p.estoque_atual_camara) - itens[p.id]);
+        const novoCamara = Number(p.estoque_atual_camara) - itens[p.id];
         return supabase.from("estoque_produtos")
           .update({ estoque_atual: novoFreezer, estoque_atual_camara: novoCamara })
           .eq("id", p.id);
@@ -375,7 +368,7 @@ export default function Estoque() {
         return {
           ...p,
           estoque_atual: Number(p.estoque_atual) + qty,
-          estoque_atual_camara: Math.max(0, Number(p.estoque_atual_camara) - qty),
+          estoque_atual_camara: Number(p.estoque_atual_camara) - qty,
         };
       }));
 

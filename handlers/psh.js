@@ -117,16 +117,6 @@ async function registrarTransferencia(cmd, produtos) {
     return { texto: `⚠️ Não encontrei no estoque: _${naoEncontrados.join(", ")}_` };
   }
 
-  const semSaldo = itens.filter(i => i.quantidade > i.camara);
-  if (semSaldo.length > 0) {
-    const detalhe = semSaldo
-      .map(i => `• *${i.produto.nome}*: pedido ${fmtQtd(i.quantidade, i.produto.unidade)}, câmara tem ${fmtQtd(i.camara, i.produto.unidade)}`)
-      .join("\n");
-    return {
-      texto: `⚠️ *A câmara fria não tem esse saldo:*\n\n${detalhe}\n\n_Se o pedido chegou mas não foi lançado, registre a entrada na câmara primeiro._`,
-    };
-  }
-
   const agora = new Date().toISOString();
   const { error } = await supabase.from("estoque_movimentacoes").insert(
     itens.map(i => ({
@@ -152,8 +142,12 @@ async function registrarTransferencia(cmd, produtos) {
   for (const i of itens) {
     const u = i.produto.unidade;
     const novoFreezer = i.freezer + i.quantidade;
+    const novaCamara = i.camara - i.quantidade;
     linhas.push(`• *${i.produto.nome}* — ${fmtQtd(i.quantidade, u)}`);
-    linhas.push(`   ❄️ ${fmtQtd(i.camara, u)} → ${fmtQtd(i.camara - i.quantidade, u)}`);
+    // Câmara negativa é lançamento anterior à contagem/entrada, não erro — mas
+    // o aviso lembra que falta registrar o pedido que a abasteceu.
+    const faltaEntrada = novaCamara < 0 ? "  ⚠️ falta lançar a entrada" : "";
+    linhas.push(`   ❄️ ${fmtQtd(i.camara, u)} → ${fmtQtd(novaCamara, u)}${faltaEntrada}`);
     // Saldo que estava negativo e voltou ao positivo: a venda adiantada
     // finalmente "fechou", vale sinalizar.
     const fechou = i.freezer < 0 && novoFreezer >= 0 ? "  ✅ saldo regularizado" : "";

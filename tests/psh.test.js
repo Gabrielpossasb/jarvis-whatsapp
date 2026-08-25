@@ -195,17 +195,20 @@ describe("transferência pelo chat", () => {
     expect(supabase.from).not.toHaveBeenCalledWith("psh_lancamentos");
   });
 
-  test("recusa quando a câmara não tem saldo, sem gravar nada", async () => {
+  test("câmara pode ficar negativa, avisando que falta a entrada", async () => {
+    // Transferência lançada depois da contagem, mas ocorrida antes dela: truncar
+    // em zero faria a entrada seguinte somar em cima de um número errado e o
+    // estoque nunca fecharia — mesmo motivo do freezer.
     const { insert, update } = mockEstoque();
 
     const r = await processarComandoPSH(
-      { cmd: { modo: "transferencia", itens: [{ produto: "Goiaba", quantidade: 99 }] }, produtos: PRODUTOS },
-      "jid", "transferi 99kg de goiaba");
+      { cmd: { modo: "transferencia", itens: [{ produto: "Goiaba", quantidade: 10 }] }, produtos: PRODUTOS },
+      "jid", "transferi 10kg de goiaba");
 
-    expect(insert).not.toHaveBeenCalled();
-    expect(update).not.toHaveBeenCalled();
-    expect(r.texto).toMatch(/câmara fria não tem esse saldo/i);
-    expect(r.texto).toMatch(/registre a entrada na câmara primeiro/i);
+    expect(insert).toHaveBeenCalled();
+    // Goiaba: câmara 4 → -6, freezer 10 → 20
+    expect(update).toHaveBeenCalledWith({ estoque_atual: 20, estoque_atual_camara: -6 });
+    expect(r.texto).toMatch(/falta lançar a entrada/i);
   });
 
   test("sinaliza quando a transferência regulariza um freezer negativo", async () => {

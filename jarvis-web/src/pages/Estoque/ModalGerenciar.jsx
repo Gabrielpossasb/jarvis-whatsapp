@@ -136,7 +136,6 @@ export default function ModalGerenciar({ open, produtos, localInicial, onClose, 
   const naoEncontradosTxt = resolvidosTxt.filter(i => !i.produto);
 
   async function registrar() {
-    if (excedeCamara) return;
     setSalvando(true);
     const ok = await onSubmit(tipo, itens, cliente, localModal);
     setSalvando(false);
@@ -144,8 +143,6 @@ export default function ModalGerenciar({ open, produtos, localInicial, onClose, 
   }
 
   const itensAtivos = produtosView.filter(p => (itens[p.id] || 0) > 0);
-  const excedeCamara = tipo === "transferencia"
-    && itensAtivos.some(p => itens[p.id] > Number(p.estoque_atual_camara));
   const totalR = tipo === "venda"
     ? itensAtivos.reduce((s, p) => s + (itens[p.id] * (p.preco || 0)), 0)
     : 0;
@@ -243,10 +240,12 @@ export default function ModalGerenciar({ open, produtos, localInicial, onClose, 
                             <div className="flex-1 min-w-0">
                               <div className="text-xs text-cinza-50 truncate">{item.produto.nome}</div>
                               {/* Na transferência o saldo que importa é o da
-                                  câmara, que é de onde a quantidade sai. */}
+                                  câmara, que é de onde a quantidade sai. Avisa
+                                  sem impedir: ficar negativo é sinal de que
+                                  falta lançar a entrada, não de erro. */}
                               {tipo === "transferencia" && item.quantidade > Number(item.produto.estoque_atual_camara) && (
-                                <div className="text-[10px] text-red-400">
-                                  só há {fmtQtd(item.produto.estoque_atual_camara, item.produto.unidade)} na câmara
+                                <div className="text-[10px] text-amber-400">
+                                  câmara fica negativa (tem {fmtQtd(item.produto.estoque_atual_camara, item.produto.unidade)})
                                 </div>
                               )}
                             </div>
@@ -309,8 +308,8 @@ export default function ModalGerenciar({ open, produtos, localInicial, onClose, 
                             )}
                           </div>
                           {tipo === "transferencia" && qty > Number(p.estoque_atual_camara) && (
-                            <div className="text-[10px] text-red-400 mt-0.5">
-                              só há {fmtQtd(p.estoque_atual_camara, p.unidade)} na câmara
+                            <div className="text-[10px] text-amber-400 mt-0.5">
+                              câmara fica negativa (tem {fmtQtd(p.estoque_atual_camara, p.unidade)})
                             </div>
                           )}
                         </div>
@@ -427,7 +426,7 @@ export default function ModalGerenciar({ open, produtos, localInicial, onClose, 
                 que está digitado sem aviso. */}
             <button
               onClick={registrar}
-              disabled={salvando || itensAtivos.length === 0 || excedeCamara || modoTexto}
+              disabled={salvando || itensAtivos.length === 0 || modoTexto}
               className={`flex-1 py-2 rounded-lg text-xs font-semibold disabled:opacity-40 text-white transition-colors
                 ${tipo === "venda" ? "bg-red-500/80 hover:bg-red-500"
                   : tipo === "transferencia" ? "bg-roxo-700 hover:bg-roxo-600"

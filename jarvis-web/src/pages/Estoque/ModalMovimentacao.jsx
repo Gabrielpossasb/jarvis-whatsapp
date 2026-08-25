@@ -53,13 +53,14 @@ export default function ModalMovimentacao({ open, produto, tipoInicial = "entrad
     setQuantidade(novo === 0 ? "" : String(novo));
   }
 
+  // Avisa, não bloqueia: transferência lançada antes da contagem da câmara
+  // legitimamente deixa o saldo negativo.
   const excedeCamara = tipoMov === "transferencia"
     && Number(quantidade) > Number(produto?.estoque_atual_camara || 0);
 
   async function registrar() {
     const qtd = parseFloat(String(quantidade).replace(",", "."));
     if (!qtd || qtd <= 0) return;
-    if (excedeCamara) return;
     setSalvando(true);
     const ok = await onSubmit(produto, { tipo: tipoMov, quantidade: qtd, pessoa, obs });
     setSalvando(false);
@@ -114,7 +115,7 @@ export default function ModalMovimentacao({ open, produto, tipoInicial = "entrad
                   value={quantidade} onChange={e => setQuantidade(e.target.value)}
                   placeholder="0" autoFocus
                   className={`flex-1 text-center bg-cinza-850 border rounded-xl px-3 py-2.5 text-sm font-semibold text-cinza-50 placeholder-cinza-350 outline-none transition-colors
-                    ${excedeCamara ? "border-red-500/60 focus:border-red-500" : "border-cinza-700 focus:border-roxo-700"}`}
+                    ${excedeCamara ? "border-amber-500/60 focus:border-amber-500" : "border-cinza-700 focus:border-roxo-700"}`}
                 />
                 <button
                   onClick={() => adjQuantidade(1)}
@@ -123,8 +124,9 @@ export default function ModalMovimentacao({ open, produto, tipoInicial = "entrad
                 </button>
               </div>
               {tipoMov === "transferencia" && (
-                <div className={`mt-1.5 text-[10px] ${excedeCamara ? "text-red-400" : "text-cinza-350"}`}>
+                <div className={`mt-1.5 text-[10px] ${excedeCamara ? "text-amber-400" : "text-cinza-350"}`}>
                   Disponível na câmara: {fmtQtd(produto.estoque_atual_camara, produto.unidade)}
+                  {excedeCamara && " · a câmara vai ficar negativa"}
                 </div>
               )}
             </div>
@@ -157,7 +159,7 @@ export default function ModalMovimentacao({ open, produto, tipoInicial = "entrad
               className="flex-1 py-2 rounded-lg text-xs font-semibold border border-cinza-700 text-cinza-200 hover:border-cinza-600 transition-colors">
               Cancelar
             </button>
-            <button onClick={registrar} disabled={salvando || !quantidade || Number(quantidade) <= 0 || excedeCamara}
+            <button onClick={registrar} disabled={salvando || !quantidade || Number(quantidade) <= 0}
               className="flex-1 py-2 bg-roxo-700 hover:bg-roxo-600 disabled:opacity-50 rounded-lg text-xs font-semibold text-white transition-colors">
               {salvando ? "Salvando..." : "Registrar"}
             </button>
