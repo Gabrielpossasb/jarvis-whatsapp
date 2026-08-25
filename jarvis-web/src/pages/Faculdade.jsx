@@ -50,9 +50,23 @@ function fmtDMM(s) {
 }
 
 const FORM_INICIAL = {
-  tipo: "prova", disciplina: "", titulo: "",
-  data: new Date().toISOString().slice(0, 10), hora: "", descricao: "",
+  id: null, tipo: "prova", disciplina: "", titulo: "",
+  data: hojeLocalISO(), hora: "", descricao: "",
 };
+
+// Evento do banco → formulário. Nota fica de fora de propósito: é lançada só
+// pelo chat (a fórmula da média precisa casar a nota com a avaliação certa).
+function formDeEvento(e) {
+  return {
+    id: e.id,
+    tipo: e.tipo,
+    disciplina: e.disciplina || "",
+    titulo: e.titulo || "",
+    data: e.data,
+    hora: e.hora ? e.hora.slice(0, 5) : "",
+    descricao: e.descricao || "",
+  };
+}
 
 // Chip de "cadastrado" vs "faltando" usado na aba Matérias. Verde é informação
 // neutra (já está lá), âmbar é pendência — nada aqui é erro, só falta preencher.
@@ -318,16 +332,20 @@ export default function Faculdade() {
       descricao: form.descricao.trim() || null,
       data: form.data,
       hora: form.hora || null,
-      concluido: false,
     };
-    const { data, error } = await supabase.from("faculdade_eventos").insert(row).select().single();
+    // Editar não mexe em `concluido` nem em `nota`: reabrir/concluir tem botão
+    // próprio, e a nota é lançada pelo chat.
+    const { data, error } = form.id
+      ? await supabase.from("faculdade_eventos").update(row).eq("id", form.id).select().single()
+      : await supabase.from("faculdade_eventos").insert({ ...row, concluido: false }).select().single();
     setSalvando(false);
     if (error) { showToast("Erro ao salvar", false); return; }
-    setEventos(list =>
-      [...list, data].sort((a, b) => a.data.localeCompare(b.data) || (a.hora || "").localeCompare(b.hora || ""))
-    );
+
+    const ordenar = list =>
+      [...list].sort((a, b) => a.data.localeCompare(b.data) || (a.hora || "").localeCompare(b.hora || ""));
+    setEventos(list => ordenar(form.id ? list.map(x => x.id === data.id ? data : x) : [...list, data]));
     setModal(null);
-    showToast("Evento adicionado ✓");
+    showToast(form.id ? "Evento atualizado ✓" : "Evento adicionado ✓");
   }
 
   // ── Aba Matérias (cadastro manual + encerrar semestre) ──────────
@@ -413,6 +431,11 @@ export default function Faculdade() {
 
   async function confirmarAcaoPendente() {
     if (!confirmAcao) return;
+    if (confirmAcao.tipo === "evento") {
+      setConfirmAcao(null);
+      await deletarEvento(confirmAcao.alvo);
+      return;
+    }
     if (confirmAcao.tipo === "horario") {
       await supabase.from("faculdade_aulas").delete().eq("id", confirmAcao.alvo);
       showToast("Horário excluído");
@@ -730,19 +753,25 @@ export default function Faculdade() {
                 <div className="text-sm text-cinza-300 bg-cinza-950 rounded-xl p-3 leading-relaxed">{e.descricao}</div>
               )}
 
-              <div className="flex gap-2">
-                <button
-                  onClick={() => toggleConcluido(e).then(() => setModal(null))}
-                  className={`flex-1 py-2.5 rounded-xl text-sm font-medium border transition-all ${
-                    e.concluido
-                      ? "border-cinza-700 text-cinza-200 hover:text-cinza-50"
-                      : "border-emerald-500/30 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20"
-                  }`}>
-                  {e.concluido ? "↩ Reabrir" : "✓ Concluir"}
-                </button>
-                <button onClick={() => deletarEvento(e.id)}
-                  className="px-4 py-2.5 rounded-xl text-sm border border-red-500/20 text-red-400 hover:bg-red-500/10 transition-all">
-                  Excluir
+              <div className="flex flex-col gap-2">
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => toggleConcluido(e).then(() => setModal(null))}
+                    className={`flex-1 py-2.5 rounded-xl text-sm font-medium border transition-all ${
+                      e.concluido
+                        ? "border-cinza-700 text-cinza-200 hover:text-cinza-50"
+                        : "border-emerald-500/30 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20"
+                    }`}>
+                    {e.concluido ? "↩ Reabrir" : "✓ Concluir"}
+                  </button>
+                  <button onClick={() => { setForm(formDeEvento(e)); abrirModal("add"); }}
+                    className="flex-1 py-2.5 rounded-xl text-sm font-medium border border-cinza-700 text-cinza-100 hover:border-roxo-700 hover:text-roxo-400 transition-all">
+                    ✏️ Editar
+                  </button>
+                </div>
+                <button onClick={() => setConfirmAcao({ tipo: "evento", alvo: e.id, label: `Excluir "${e.titulo}"?` })}
+                  className="w-full py-2 rounded-xl text-sm border border-red-500/20 text-red-400 hover:bg-red-500/10 transition-all">
+                  Excluir evento
                 </button>
               </div>
             </div>
@@ -876,7 +905,7 @@ export default function Faculdade() {
         {modalConteudo === "add" && (
           <div className="w-full max-w-sm mx-auto bg-cinza-900 border border-cinza-700 rounded-2xl p-5 flex flex-col gap-4 max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between">
-              <div className="text-base font-semibold text-cinza-50">Novo Evento</div>
+              <div className="text-base font-semibold text-cinza-50">{form.id ? "Editar evento" : "Novo Evento"}</div>
               <button onClick={() => setModal(null)} className="text-cinza-350 hover:text-cinza-50 text-2xl leading-none">×</button>
             </div>
 
@@ -900,7 +929,11 @@ export default function Faculdade() {
                 onChange={e => setForm(f => ({ ...f, disciplina: e.target.value }))}
                 className="w-full bg-cinza-950 border border-cinza-700 rounded-xl px-3 py-2 text-sm text-cinza-50 outline-none focus:border-roxo-700 appearance-none">
                 <option value="">— nenhuma —</option>
-                {disciplinas.map(d => <option key={d} value={d}>{d}</option>)}
+                {/* Evento de semestre encerrado aponta pra matéria que saiu da grade
+                    ativa; sem isso o select abriria vazio e a edição a apagaria */}
+                {(form.disciplina && !disciplinas.includes(form.disciplina)
+                  ? [form.disciplina, ...disciplinas] : disciplinas
+                ).map(d => <option key={d} value={d}>{d}</option>)}
               </select>
             </div>
 
@@ -940,7 +973,7 @@ export default function Faculdade() {
 
             <button onClick={salvarEvento} disabled={salvando || !form.titulo.trim()}
               className="w-full py-2.5 rounded-xl text-sm font-medium bg-roxo-700 text-white hover:bg-roxo-900 disabled:opacity-50 transition-all">
-              {salvando ? "Salvando..." : "Adicionar Evento"}
+              {salvando ? "Salvando..." : form.id ? "Salvar alterações" : "Adicionar Evento"}
             </button>
           </div>
         )}
