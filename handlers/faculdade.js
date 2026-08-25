@@ -4,7 +4,7 @@
 
 const { supabase } = require("../services/supabase");
 const { salvarEstado } = require("../services/pending-states");
-const { encontrarSimilar } = require("../utils/similarity");
+const { encontrarSimilar, calcularSimilaridade } = require("../utils/similarity");
 const { corParaDisciplina } = require("../utils/coresFaculdade");
 const { extrairEventoFaculdadeIA, extrairPlanoFaculdadeIA } = require("../services/openai");
 
@@ -52,6 +52,44 @@ function datasNoIntervalo(dataInicioISO, dataFimISO, diaSemana) {
 // do card da aula na semana. Melhor perguntar do que gravar solta.
 const TIPOS_EXIGEM_DISCIPLINA = ["prova", "atividade"];
 
+// Reenviar a mesma foto/mensagem não pode gerar cópia silenciosa — foi assim que
+// nasceram os pares P3/PO idênticos. Dois critérios, porque a IA reescreve o
+// título a cada extração ("P1" numa vez, "P1 - PROVA 1" na outra):
+//   1) título praticamente igual (0.9 já cobre um ser prefixo do outro)
+//   2) mesma data e mesmo tipo — duas provas da mesma matéria no mesmo dia
+//      são, na prática, a mesma prova
+// Título curto ("P1" vs "P2") pontua 0 na similaridade, então não gera falso
+// positivo entre avaliações diferentes.
+const LIMIAR_DUPLICADO = 0.9;
+
+// `soTitulo` aperta o critério para o fluxo em lote. Lá a escolha "substituir"
+// vale para todos de uma vez, então um falso positivo sobrescreveria um evento
+// legítimo — e um plano pode ter duas atividades da mesma matéria no mesmo dia
+// (L1 e L2 com a mesma entrega), que o critério data+tipo casaria por engano.
+// No evento avulso o usuário vê os dois títulos lado a lado antes de decidir,
+// então a rede pode ser mais larga.
+function ehMesmoEvento(a, b, { soTitulo = false } = {}) {
+  if (calcularSimilaridade(a.titulo || "", b.titulo || "") >= LIMIAR_DUPLICADO) return true;
+  if (soTitulo) return false;
+  return a.data === b.data && a.tipo === b.tipo;
+}
+
+async function buscarEventosDaDisciplina(disciplina) {
+  const { data } = await supabase
+    .from("faculdade_eventos")
+    .select("id, tipo, titulo, data, hora, nota, disciplina")
+    .eq("disciplina", disciplina);
+  return data || [];
+}
+
+// Sem disciplina não dá pra comparar com nada com segurança — o universo seria
+// "todos os eventos" e o risco de casar errado supera o de duplicar.
+async function encontrarEventoDuplicado(evento) {
+  if (!evento.disciplina) return null;
+  const existentes = await buscarEventosDaDisciplina(evento.disciplina);
+  return existentes.find(e => ehMesmoEvento(evento, e)) || null;
+}
+
 async function processarEventoFaculdadeUnico(evento, remoteJid, texto, { podePerguntar = true } = {}) {
   if (podePerguntar && !evento.disciplina && TIPOS_EXIGEM_DISCIPLINA.includes(evento.tipo)) {
     await salvarEstado(remoteJid, "esclarecimento", { tipoOrigem: "evento_faculdade", textoOriginal: texto, contextoParcial: null });
@@ -74,6 +112,23 @@ async function processarEventoFaculdadeUnico(evento, remoteJid, texto, { podePer
     hora: evento.hora || null,
     concluido: false,
   };
+  const duplicado = await encontrarEventoDuplicado(row);
+  if (duplicado) {
+    await salvarEstado(remoteJid, "evento_duplicado", { novo: row, existente: duplicado });
+    return {
+      texto: [
+        `🔁 *Já existe algo parecido em ${row.disciplina}:*`, ``,
+        `${duplicado.titulo} — ${ddmm(duplicado.data)}${duplicado.nota != null ? ` (nota ${duplicado.nota})` : ""}`,
+        ``, `E você mandou: *${row.titulo}* — ${ddmm(row.data)}`,
+        ``, `Substituir o que está lá ou adicionar como um evento separado?`,
+      ].join("\n"),
+      opcoes: {
+        botoes: ["🔁 Substituir", "➕ Adicionar", "❌ Cancelar"],
+        dica: "Substituir mantém a nota já lançada.",
+      },
+    };
+  }
+
   const { error } = await supabase.from("faculdade_eventos").insert(row);
   if (error) throw error;
 
@@ -242,6 +297,19 @@ async function processarPlanoFaculdade(plano, remoteJid) {
     return null;
   }
 
+  // Marca quais já existem. Uma pergunta por item seria insuportável num plano
+  // de 10 avaliações, então a escolha é uma só, para o lote inteiro.
+  const cacheDisciplina = new Map();
+  for (const e of eventos) {
+    if (!e.disciplina) continue;
+    if (!cacheDisciplina.has(e.disciplina)) {
+      cacheDisciplina.set(e.disciplina, await buscarEventosDaDisciplina(e.disciplina));
+    }
+    const dup = cacheDisciplina.get(e.disciplina).find(x => ehMesmoEvento(e, x, { soTitulo: true }));
+    if (dup) e.duplicadoDe = dup.id;
+  }
+  const nDuplicados = eventos.filter(e => e.duplicadoDe).length;
+
   await salvarEstado(remoteJid, "plano_faculdade", { eventos, formula: plano.formula || null, aulas });
 
   const TIPOS_EMOJI = { prova: "📝", atividade: "📋", ead: "💻", aviso: "📢" };
@@ -251,13 +319,27 @@ async function processarPlanoFaculdade(plano, remoteJid) {
   }
   for (const e of eventos) {
     const disc = e.disciplina ? ` — ${e.disciplina}` : " — ⚠️ _sem matéria_";
-    linhas.push(`${TIPOS_EMOJI[e.tipo] || "📅"} ${e.titulo}${disc} (${ddmm(e.data)})`);
+    const jaTem = e.duplicadoDe ? " 🔁 _já existe_" : "";
+    linhas.push(`${TIPOS_EMOJI[e.tipo] || "📅"} ${e.titulo}${disc} (${ddmm(e.data)})${jaTem}`);
   }
   if (plano.formula) {
     linhas.push(``, `📐 Fórmula de ${plano.formula.disciplina}: _${plano.formula.formula_media}_`);
   }
-  linhas.push(``, `✅ _"sim"_ para confirmar e salvar tudo`, `❌ _"não"_ para cancelar`);
 
+  if (nDuplicados > 0) {
+    linhas.push(
+      ``, `🔁 *${nDuplicados} de ${eventos.length} já estão cadastrados.*`,
+      ``, `🔁 _"substituir"_ atualiza esses e cadastra só o resto`,
+      `➕ _"adicionar"_ salva tudo, inclusive as cópias`,
+      `❌ _"não"_ para cancelar`,
+    );
+    return {
+      texto: linhas.join("\n"),
+      opcoes: { botoes: ["🔁 Substituir", "➕ Adicionar", "❌ Não"], dica: "Substituir mantém as notas já lançadas." },
+    };
+  }
+
+  linhas.push(``, `✅ _"sim"_ para confirmar e salvar tudo`, `❌ _"não"_ para cancelar`);
   return { texto: linhas.join("\n"), opcoes: { botoes: ["✅ Sim", "❌ Não"] } };
 }
 
@@ -270,7 +352,7 @@ async function detectarPlanoFaculdadeDeArquivo(base64, mimetype, remoteJid) {
 
 module.exports = {
   podeSerEventoFaculdade, buscarDisciplinas, detectarEventoFaculdade,
-  ddmm, datasNoIntervalo,
+  ddmm, datasNoIntervalo, ehMesmoEvento, encontrarEventoDuplicado,
   processarEventoFaculdadeUnico, processarEventoFaculdadeIntervalo,
   processarEventoFaculdadeNota, processarEventoFaculdadeFormula,
   processarEventoFaculdadeAula, despacharEventoFaculdade,

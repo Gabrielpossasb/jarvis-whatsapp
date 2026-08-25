@@ -5,7 +5,7 @@
 const { CONFIG, MESES } = require("../config");
 const { supabase } = require("../services/supabase");
 const { parsearContagemEstoque, normalizarNome, processarContagemEstoque } = require("./estoque");
-const { detectarEventoFaculdade, despacharEventoFaculdade, detectarPlanoFaculdadeDeArquivo } = require("./faculdade");
+const { detectarEventoFaculdade, despacharEventoFaculdade, detectarPlanoFaculdadeDeArquivo, ddmm } = require("./faculdade");
 const { detectarComandoPSH, processarComandoPSH, confirmarVendaPSH } = require("./psh");
 const { obterEstado, salvarEstado, deletarEstado } = require("../services/pending-states");
 const { encontrarSimilar } = require("../utils/similarity");
@@ -358,20 +358,68 @@ async function processarMensagem(texto, remoteJid, canal = "whatsapp") {
     await deletarEstado(remoteJid, "venda_psh");
   }
 
+  // ── Verifica evento de faculdade que já existe (substituir ou duplicar) ──
+  const estadoDuplicado = await obterEstado(remoteJid, "evento_duplicado");
+  if (estadoDuplicado) {
+    const textoBusca = texto.toLowerCase().trim();
+    const { novo, existente } = estadoDuplicado;
+
+    const substituir = textoBusca.includes("substitu");
+    const adicionar  = ["adicionar", "adiciona", "separado", "mesmo assim", "outro"].some(p => textoBusca.includes(p));
+    const cancelou   = ["não", "nao", "cancelar", "cancel"].some(p => textoBusca.includes(p));
+
+    if (substituir || adicionar || cancelou) {
+      await deletarEstado(remoteJid, "evento_duplicado");
+      if (substituir) {
+        // A nota fica onde está: o plano de ensino não traz nota, então
+        // sobrescrever com null apagaria o que já foi lançado.
+        const { error } = await supabase.from("faculdade_eventos")
+          .update({ tipo: novo.tipo, titulo: novo.titulo, data: novo.data, hora: novo.hora })
+          .eq("id", existente.id);
+        if (error) throw error;
+        await responder(`🔁 *Atualizado!*\n\n📚 ${novo.disciplina}\n${novo.titulo} — ${ddmm(novo.data)}`);
+      } else if (adicionar) {
+        const { error } = await supabase.from("faculdade_eventos").insert(novo);
+        if (error) throw error;
+        await responder(`➕ *Adicionado como evento separado.*\n\n📚 ${novo.disciplina}\n${novo.titulo} — ${ddmm(novo.data)}`);
+      } else {
+        await responder(`❌ Cancelado! Nada foi alterado.`);
+      }
+      return { texto: respostas.join("\n\n"), opcoes: opcoesFinais };
+    }
+    await deletarEstado(remoteJid, "evento_duplicado");
+  }
+
   // ── Verifica plano de faculdade pendente (extraído de foto/PDF) de confirmação ──
   const estadoPlano = await obterEstado(remoteJid, "plano_faculdade");
   if (estadoPlano) {
     const textoBusca = texto.toLowerCase().trim();
     const { eventos, formula, aulas } = estadoPlano;
 
-    const confirmou = ["sim", "s", "pode", "confirmar", "yes"].some(p => textoBusca.includes(p));
+    const substituiu = textoBusca.includes("substitu");
+    const confirmou = substituiu
+      || ["sim", "s", "pode", "confirmar", "yes", "adicionar", "adiciona"].some(p => textoBusca.includes(p));
     const cancelou  = ["não", "nao", "n", "cancelar", "cancel", "no"].some(p => textoBusca.includes(p));
 
     if (confirmou) {
       await deletarEstado(remoteJid, "plano_faculdade");
       if (eventos.length > 0) {
-        const { error } = await supabase.from("faculdade_eventos").insert(eventos);
-        if (error) throw error;
+        // `duplicadoDe` é anotação do fluxo, não coluna da tabela
+        const paraInserir = [];
+        for (const { duplicadoDe, ...ev } of eventos) {
+          if (substituiu && duplicadoDe) {
+            const { error } = await supabase.from("faculdade_eventos")
+              .update({ tipo: ev.tipo, titulo: ev.titulo, data: ev.data, hora: ev.hora })
+              .eq("id", duplicadoDe);
+            if (error) throw error;
+          } else {
+            paraInserir.push(ev);
+          }
+        }
+        if (paraInserir.length > 0) {
+          const { error } = await supabase.from("faculdade_eventos").insert(paraInserir);
+          if (error) throw error;
+        }
       }
       if (aulas && aulas.length > 0) {
         const { error } = await supabase.from("faculdade_aulas").insert(aulas);
@@ -381,11 +429,13 @@ async function processarMensagem(texto, remoteJid, canal = "whatsapp") {
         const { error } = await supabase.from("faculdade_disciplinas").upsert({ nome: formula.disciplina, formula_media: formula.formula_media }, { onConflict: "nome" });
         if (error) throw error;
       }
+      const nAtualizados = substituiu ? eventos.filter(e => e.duplicadoDe).length : 0;
       const partes = [];
       if (aulas && aulas.length > 0) partes.push(`${aulas.length} matéria(s)`);
-      if (eventos.length > 0) partes.push(`${eventos.length} evento(s)`);
+      if (eventos.length - nAtualizados > 0) partes.push(`${eventos.length - nAtualizados} evento(s) novo(s)`);
+      if (nAtualizados > 0) partes.push(`${nAtualizados} atualizado(s)`);
       if (formula) partes.push("fórmula de média");
-      await responder(`✅ *Salvo!* ${partes.join(" + ")} registrado(s).\n\n_Abra a aba Faculdade para ver tudo._`);
+      await responder(`✅ *Salvo!* ${partes.join(" + ")}.\n\n_Abra a aba Faculdade para ver tudo._`);
       return { texto: respostas.join("\n\n"), opcoes: opcoesFinais };
     } else if (cancelou) {
       await deletarEstado(remoteJid, "plano_faculdade");
