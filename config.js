@@ -10,7 +10,13 @@ const CONFIG = {
   NUMERO_AUTORIZADO: process.env.NUMERO_AUTORIZADO,
   TIMEZONE: "America/Campo_Grande",
   SUPABASE_URL: process.env.SUPABASE_URL,
+  // Chave anon/publishable. Com RLS ligada (migração 011) ela não dá acesso a
+  // dado nenhum sozinha — aqui serve só para validar o JWT de quem chama /api.
   SUPABASE_KEY: process.env.SUPABASE_KEY,
+  // Chave service_role: ignora RLS. É o que o bot do WhatsApp e os cron jobs
+  // usam, porque não existe usuário logado nesses caminhos. Nunca expor no
+  // frontend — quem tem essa chave tem acesso total ao banco.
+  SUPABASE_SERVICE_KEY: process.env.SUPABASE_SERVICE_KEY,
 };
 
 const MESES = [

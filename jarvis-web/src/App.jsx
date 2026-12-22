@@ -3,6 +3,9 @@ import { useState, useRef, useEffect } from "react";
 import Sidebar from "./components/Sidebar";
 import Header from "./components/Header";
 import { HeaderProvider } from "./contexts/HeaderContext";
+import { AuthProvider } from "./contexts/AuthContext";
+import { useAuth } from "./contexts/useAuth";
+import Login from "./pages/Login";
 import Chat from "./pages/Chat";
 import Tarefas from "./pages/Tarefas";
 import Gastos from "./pages/Gastos";
@@ -15,6 +18,32 @@ const EDGE_WIDTH = 24;
 const SWIPE_THRESHOLD = 60;
 
 export default function App() {
+  return (
+    <AuthProvider>
+      <Portao />
+    </AuthProvider>
+  );
+}
+
+// Decide entre splash, login e app. Fica separado de App para poder usar
+// useAuth, que só existe dentro do AuthProvider.
+function Portao() {
+  const { sessao, carregando } = useAuth();
+
+  if (carregando) {
+    return (
+      <div className="min-h-dvh flex items-center justify-center bg-cinza-950">
+        <div className="text-4xl animate-pulse">🤖</div>
+      </div>
+    );
+  }
+
+  if (!sessao) return <Login />;
+
+  return <AppLogado />;
+}
+
+function AppLogado() {
   const MENSAGEM_INICIAL = [{ role: "jarvis", text: "Olá, Gabriel! Como posso ajudar hoje? 🤖" }];
   const [chatMessages, setChatMessages] = useState(MENSAGEM_INICIAL);
 

@@ -8,7 +8,7 @@ const { handleWebhook, handleWebChat, handleMensagemArquivo, handleTranscricaoAu
 const { buscarUsoOpenAI } = require("./services/usage");
 const { buscarConfig, salvarConfig } = require("./services/config");
 const { iniciarCronJobs, atualizarCronJobs, recuperarAvisosPerdidos } = require("./cron/jobs");
-const { supabase } = require("./services/supabase");
+const { supabase, supabaseAuth } = require("./services/supabase");
 const { inicializarTabelaTarefas, buscarTodasTarefas, alterarCategoriaTarefa } = require("./services/tarefas");
 const { inicializarCategorias, getListaCategorias, adicionarCategoria, listarTodas } = require("./services/categorias");
 const { revisarCategorias, revisarCategoriasGastos, calcularMediaFaculdadeIA } = require("./services/openai");
@@ -20,23 +20,48 @@ app.use(cors({ origin: true }));
 app.options("*", cors({ origin: true }));
 app.use(express.json({ limit: "50mb" }));
 
+// Fora da autenticação: a Evolution API não tem como mandar o token.
+// O filtro aqui é o NUMERO_AUTORIZADO, checado dentro do handler.
 app.post("/webhook", handleWebhook);
 
-// Protege rotas que disparam chamadas pagas ao GPT e escrevem no banco.
-// Token configurado via JARVIS_API_TOKEN no Railway e VITE_JARVIS_TOKEN no Vercel.
-function autenticarWeb(req, res, next) {
-  const token = req.headers["x-jarvis-token"];
-  if (!token || token !== process.env.JARVIS_API_TOKEN) {
-    return res.status(401).json({ error: "Não autorizado" });
+// Valida a sessão do Supabase de quem está chamando.
+//
+// Antes isso era um token estático comparado com JARVIS_API_TOKEN. O problema é
+// que o frontend precisava conhecer esse token para mandá-lo, e tudo que o
+// frontend conhece vai no bundle JavaScript servido ao navegador — ou seja, o
+// "segredo" era público. Qualquer um com o DevTools aberto podia chamar
+// /api/mensagem e queimar crédito da OpenAI na conta do dono.
+//
+// Agora o frontend manda o access_token da sessão do Supabase, que é por
+// usuário, expira e é renovado automaticamente pelo SDK. Custa um round-trip
+// ao Supabase por request; no volume de uso pessoal do projeto, é irrelevante
+// perto de não ter autenticação de verdade.
+async function autenticarWeb(req, res, next) {
+  const header = req.headers.authorization || "";
+  const token = header.startsWith("Bearer ") ? header.slice(7) : null;
+  if (!token) return res.status(401).json({ error: "Não autorizado" });
+
+  try {
+    const { data, error } = await supabaseAuth.auth.getUser(token);
+    if (error || !data?.user) return res.status(401).json({ error: "Não autorizado" });
+    req.usuario = data.user;
+    next();
+  } catch {
+    res.status(401).json({ error: "Não autorizado" });
   }
-  next();
 }
 
-app.post("/api/mensagem", autenticarWeb, handleWebChat);
-app.post("/api/mensagem/arquivo", autenticarWeb, handleMensagemArquivo);
-app.post("/api/audio/transcrever", autenticarWeb, handleTranscricaoAudio);
-app.post("/api/extrato/analisar", autenticarWeb, handleExtratoUpload);
-app.post("/api/extrato/confirmar", autenticarWeb, handleExtratoConfirmar);
+// Protege /api inteiro, e não rota por rota: rota nova nasce autenticada por
+// padrão. Marcar uma a uma foi o que deixou exportar e revisar-categorias
+// abertas — chamadas pagas ao GPT e escrita no banco sem identificação.
+// O preflight não passa por aqui: o app.options acima responde antes.
+app.use("/api", autenticarWeb);
+
+app.post("/api/mensagem", handleWebChat);
+app.post("/api/mensagem/arquivo", handleMensagemArquivo);
+app.post("/api/audio/transcrever", handleTranscricaoAudio);
+app.post("/api/extrato/analisar", handleExtratoUpload);
+app.post("/api/extrato/confirmar", handleExtratoConfirmar);
 app.get("/api/uso", async (req, res) => {
   const openai = await buscarUsoOpenAI();
   res.json({ openai });

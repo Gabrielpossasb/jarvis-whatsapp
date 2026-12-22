@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { Link, useLocation } from "react-router-dom";
+import { useAuth } from "../contexts/useAuth";
 import logo from "../assets/logo-transparent.png";
 import logoEstoque from "../assets/logo-polpa-santa-helena.png";
 
@@ -42,6 +43,26 @@ function NavLinks({ onNavigate, big }) {
   );
 }
 
+function BotaoSair({ big }) {
+  const { usuario, sair } = useAuth();
+
+  return (
+    <div className="px-2 pt-3 mt-3 border-t border-cinza-800">
+      {usuario?.email && (
+        <div className="px-3 pb-2 text-[10px] text-cinza-350 truncate" title={usuario.email}>
+          {usuario.email}
+        </div>
+      )}
+      <button onClick={sair}
+        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-cinza-200
+          hover:bg-cinza-850 hover:text-cinza-300 transition-all duration-150 ${big ? "text-base" : "text-sm"}`}>
+        <span className={big ? "text-lg" : "text-base"}>🚪</span>
+        <span>Sair</span>
+      </button>
+    </div>
+  );
+}
+
 export default function Sidebar({ open, onClose }) {
   const touchStartRef = useRef(null);
 
@@ -77,6 +98,9 @@ export default function Sidebar({ open, onClose }) {
           </div>
         </div>
         <NavLinks />
+        <div className="mt-auto">
+          <BotaoSair />
+        </div>
       </aside>
 
       {/* Backdrop — começa abaixo do header compartilhado */}
@@ -103,6 +127,7 @@ export default function Sidebar({ open, onClose }) {
         onTouchEnd={handleTouchEnd}>
         <div className="pt-4">
           <NavLinks onNavigate={onClose} big />
+          <BotaoSair big />
         </div>
       </div>
     </>

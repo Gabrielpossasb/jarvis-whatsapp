@@ -2,8 +2,8 @@ import { useState, useRef, useEffect } from "react";
 import logo from "../assets/logo-transparent.png";
 import { useHeader } from "../contexts/useHeader";
 import Modal from "../components/Modal";
+import { api } from "../lib/api";
 
-const JARVIS_URL = import.meta.env.VITE_JARVIS_URL || "https://web-production-f30e8.up.railway.app";
 const ONESIGNAL_APP_ID = import.meta.env.VITE_ONESIGNAL_APP_ID;
 
 function MicIcon({ size = 20 }) {
@@ -159,9 +159,8 @@ export default function Chat({ messages, setMessages }) {
     setMessages(m => [...m, { role: "user", text: texto }]);
     setLoading(true);
     try {
-      const res = await fetch(`${JARVIS_URL}/api/mensagem`, {
+      const res = await api("/api/mensagem", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-jarvis-token": import.meta.env.VITE_JARVIS_TOKEN },
         body: JSON.stringify({ texto }),
       });
       const data = await res.json();
@@ -184,9 +183,8 @@ export default function Chat({ messages, setMessages }) {
     setInput("");
     setLoading(true);
     try {
-      const res = await fetch(`${JARVIS_URL}/api/mensagem/arquivo`, {
+      const res = await api("/api/mensagem/arquivo", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-jarvis-token": import.meta.env.VITE_JARVIS_TOKEN },
         body: JSON.stringify({ base64, mimetype, texto: input.trim() }),
       });
       const data = await res.json();
@@ -200,9 +198,8 @@ export default function Chat({ messages, setMessages }) {
   async function transcreverAudioInput(base64) {
     setTranscrevendo(true);
     try {
-      const res = await fetch(`${JARVIS_URL}/api/audio/transcrever`, {
+      const res = await api("/api/audio/transcrever", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-jarvis-token": import.meta.env.VITE_JARVIS_TOKEN },
         body: JSON.stringify({ base64, mimetype: "audio/webm" }),
       });
       const data = await res.json();

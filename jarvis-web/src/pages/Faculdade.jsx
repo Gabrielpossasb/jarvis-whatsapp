@@ -2,8 +2,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { supabase } from "../lib/supabase";
 import { useHeader } from "../contexts/useHeader";
 import Modal from "../components/Modal";
-
-const JARVIS_URL = import.meta.env.VITE_JARVIS_URL || "https://web-production-f30e8.up.railway.app";
+import { api } from "../lib/api";
 
 // aulas carregadas do Supabase (tabela faculdade_aulas)
 
@@ -164,7 +163,7 @@ export default function Faculdade() {
 
   function carregarMedia(nome) {
     setDetalheMedia({ loading: true, data: null });
-    fetch(`${JARVIS_URL}/api/faculdade/${encodeURIComponent(nome)}/media`)
+    api(`/api/faculdade/${encodeURIComponent(nome)}/media`)
       .then(r => r.json())
       .then(data => setDetalheMedia({ loading: false, data }))
       .catch(() => setDetalheMedia({ loading: false, data: null }));
@@ -190,9 +189,8 @@ export default function Faculdade() {
     setChatInput("");
     setChatEnviando(true);
     try {
-      const res = await fetch(`${JARVIS_URL}/api/mensagem`, {
+      const res = await api("/api/mensagem", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-jarvis-token": import.meta.env.VITE_JARVIS_TOKEN },
         body: JSON.stringify({ texto }),
       });
       const data = await res.json();
@@ -215,9 +213,8 @@ export default function Faculdade() {
         reader.onerror = reject;
         reader.readAsDataURL(file);
       });
-      const res = await fetch(`${JARVIS_URL}/api/mensagem/arquivo`, {
+      const res = await api("/api/mensagem/arquivo", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-jarvis-token": import.meta.env.VITE_JARVIS_TOKEN },
         body: JSON.stringify({ base64, mimetype: file.type, texto: chatInput.trim() }),
       });
       const data = await res.json();

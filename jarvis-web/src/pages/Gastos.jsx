@@ -2,9 +2,9 @@ import { useState, useEffect, useRef } from "react";
 import { supabase } from "../lib/supabase";
 import { useHeader } from "../contexts/useHeader";
 import Modal from "../components/Modal";
+import { api } from "../lib/api";
 
 const MESES_ORDEM = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
-const JARVIS_URL = import.meta.env.VITE_JARVIS_URL || "https://web-production-f30e8.up.railway.app";
 const fmt = v => `R$ ${Number(v || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`;
 
 const CORES_CAT = {
@@ -179,9 +179,8 @@ export default function Gastos() {
         reader.onerror = rej;
         reader.readAsDataURL(extratoArquivo);
       });
-      const response = await fetch(`${JARVIS_URL}/api/extrato/analisar`, {
+      const response = await api("/api/extrato/analisar", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-jarvis-token": import.meta.env.VITE_JARVIS_TOKEN },
         body: JSON.stringify({ base64, mimetype: extratoArquivo.type, contexto: extratoTexto }),
       });
       const data = await response.json();
@@ -217,9 +216,8 @@ export default function Gastos() {
     ];
     if (paraAdicionar.length === 0) { showToast("Selecione pelo menos uma transação.", "error"); setConfirmando(false); return; }
     try {
-      const response = await fetch(`${JARVIS_URL}/api/extrato/confirmar`, {
+      const response = await api("/api/extrato/confirmar", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-jarvis-token": import.meta.env.VITE_JARVIS_TOKEN },
         body: JSON.stringify({ transacoes: paraAdicionar }),
       });
       const data = await response.json();

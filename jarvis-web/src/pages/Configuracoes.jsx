@@ -1,9 +1,13 @@
 import { useState, useEffect, useRef } from "react";
 import { useHeader } from "../contexts/useHeader";
 import Modal from "../components/Modal";
+import { api, JARVIS_URL } from "../lib/api";
 
-const JARVIS_URL = import.meta.env.VITE_JARVIS_URL || "https://web-production-f30e8.up.railway.app";
 const ONESIGNAL_APP_ID = import.meta.env.VITE_ONESIGNAL_APP_ID;
+
+// Deriva o ref do projeto da própria URL do Supabase em vez de fixá-lo aqui —
+// a URL já vem do ambiente, então o ref sai do repositório sem perder o link.
+const SUPABASE_REF = (import.meta.env.VITE_SUPABASE_URL || "").match(/^https:\/\/([^.]+)\./)?.[1] || "";
 
 const MESES = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
 const TIMEZONES = [
@@ -18,12 +22,12 @@ const TIMEZONES = [
 ];
 
 const PLATAFORMAS = [
-  { Logo: RailwayLogo,  label: "Railway",  url: "https://railway.com/dashboard" },
-  { Logo: SupabaseLogo, label: "Supabase", url: "https://supabase.com/dashboard/project/pbfcidkwidnfpegonhfk" },
+  { Logo: ServidorLogo, label: "Render",   url: "https://dashboard.render.com" },
+  { Logo: SupabaseLogo, label: "Supabase", url: SUPABASE_REF ? `https://supabase.com/dashboard/project/${SUPABASE_REF}` : "https://supabase.com/dashboard" },
   { Logo: VercelLogo,   label: "Vercel",   url: "https://vercel.com/dashboard" },
 ];
 
-function RailwayLogo() {
+function ServidorLogo() {
   return (
     <svg viewBox="0 0 24 24" className="w-7 h-7" fill="white">
       <rect x="3" y="5" width="18" height="12" rx="3" />
@@ -140,11 +144,11 @@ export default function Configuracoes() {
   }, []);
 
   useEffect(() => {
-    fetch(`${JARVIS_URL}/api/uso`)
+    api("/api/uso")
       .then(r => r.json())
       .then(data => { setUso(data); setLoadingUso(false); })
       .catch(() => setLoadingUso(false));
-    fetch(`${JARVIS_URL}/api/config`)
+    api("/api/config")
       .then(r => r.json())
       .then(data => { setConfig(data); setConfigOriginal(data); })
       .catch(() => {});
@@ -154,7 +158,7 @@ export default function Configuracoes() {
   async function carregarCategorias() {
     setLoadingCategorias(true);
     try {
-      const res = await fetch(`${JARVIS_URL}/api/categorias`);
+      const res = await api("/api/categorias");
       setCategorias(await res.json());
     } catch {
       setCategorias([]);
@@ -166,9 +170,8 @@ export default function Configuracoes() {
     if (!novaCat.nome.trim()) return;
     setCriandoCategoria(true);
     try {
-      const res = await fetch(`${JARVIS_URL}/api/categorias`, {
+      const res = await api("/api/categorias", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ nome: novaCat.nome.trim(), emoji: novaCat.emoji.trim() || "📌", tipo: novaCat.tipo }),
       });
       const data = await res.json();
@@ -189,9 +192,9 @@ export default function Configuracoes() {
     setRevisao(null);
     try {
       const url = tipo === "tarefas"
-        ? `${JARVIS_URL}/api/tarefas/revisar-categorias`
-        : `${JARVIS_URL}/api/gastos/revisar-categorias?mes=${encodeURIComponent(mesAtual)}`;
-      const res = await fetch(url, { method: "POST" });
+        ? "/api/tarefas/revisar-categorias"
+        : `/api/gastos/revisar-categorias?mes=${encodeURIComponent(mesAtual)}`;
+      const res = await api(url, { method: "POST" });
       const data = await res.json();
       const sugestoes = data.sugestoes || [];
       if (sugestoes.length === 0) {
@@ -221,11 +224,10 @@ export default function Configuracoes() {
         .filter((_, i) => revisao.selecionadas.has(i))
         .map(s => ({ [chaveId]: s[chaveId], categoriaSugerida: s.categoriaSugerida }));
       const url = revisao.tipo === "tarefas"
-        ? `${JARVIS_URL}/api/tarefas/aplicar-categorias`
-        : `${JARVIS_URL}/api/gastos/aplicar-categorias`;
-      await fetch(url, {
+        ? "/api/tarefas/aplicar-categorias"
+        : "/api/gastos/aplicar-categorias";
+      await api(url, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ aplicar }),
       });
       setModal({ titulo: "Aplicado!", corpo: `${aplicar.length} categoria(s) atualizada(s).` });
@@ -261,9 +263,8 @@ export default function Configuracoes() {
   async function salvarConfig() {
     setSalvando(true);
     try {
-      const res = await fetch(`${JARVIS_URL}/api/config`, {
+      const res = await api("/api/config", {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(config),
       });
       if (!res.ok) throw new Error();
@@ -278,7 +279,7 @@ export default function Configuracoes() {
   async function exportarCSV() {
     setExportando(true);
     try {
-      const res = await fetch(`${JARVIS_URL}/api/gastos/exportar?mes=${encodeURIComponent(mesSelecionado)}`);
+      const res = await api(`/api/gastos/exportar?mes=${encodeURIComponent(mesSelecionado)}`);
       const gastos = await res.json();
       if (!gastos.length) {
         setModal({ titulo: "Sem dados", corpo: `Nenhum gasto encontrado em ${mesSelecionado}.` });
@@ -570,7 +571,7 @@ export default function Configuracoes() {
                 <span className="text-sm font-semibold text-cinza-50">OpenAI</span>
               </div>
               <p className="text-xs text-cinza-200 leading-relaxed">
-                Adicione <span className="text-roxo-400 font-mono">OPENAI_ADMIN_KEY</span> no Railway para ver o uso.{"\n"}
+                Adicione <span className="text-roxo-400 font-mono">OPENAI_ADMIN_KEY</span> no Render para ver o uso.{"\n"}
                 Crie em: <span className="text-roxo-700">platform.openai.com → Settings → Admin Keys</span>
               </p>
             </div>
