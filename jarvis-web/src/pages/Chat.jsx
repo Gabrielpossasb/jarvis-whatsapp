@@ -4,6 +4,7 @@ import { useHeader } from "../contexts/useHeader";
 import Modal from "../components/Modal";
 import { api } from "../lib/api";
 import { prepararAudio } from "../lib/audio";
+import { ditadoDisponivel, iniciarDitado } from "../lib/ditado";
 
 const ONESIGNAL_APP_ID = import.meta.env.VITE_ONESIGNAL_APP_ID;
 
@@ -35,12 +36,13 @@ export default function Chat({ messages, setMessages }) {
   const fileRef = useRef(null);
   const mediaRecorderRef = useRef(null);
   const streamRef = useRef(null);
-  const pressStartRef = useRef(null);
   const holdTimerRef = useRef(null);
   const isHoldModeRef = useRef(false);
   const recordingRef = useRef(false);
   const pedidoMicRef = useRef(0); // muda quando o pedido de microfone em andamento é cancelado
   const abrindoMicRef = useRef(false);
+  const ditadoRef = useRef(null);
+  const usarDitadoRef = useRef(ditadoDisponivel);
   const [keyboardOffset, setKeyboardOffset] = useState(0);
   const [pushStatus, setPushStatus] = useState(
     () => typeof Notification !== "undefined" && Notification.permission === "granted"
@@ -158,9 +160,12 @@ export default function Chat({ messages, setMessages }) {
     if (!el) return;
     el.style.height = "auto";
     el.style.height = Math.min(el.scrollHeight, 150) + "px";
+    if (recordingRef.current) el.scrollTop = el.scrollHeight;
   }, [input]);
 
   async function enviar(textoForcado) {
+    // Sem cancelar, a última palavra reconhecida voltaria para o campo já enviado.
+    cancelarDitado();
     if (!textoForcado && preview) { enviarArquivo(); return; }
     const texto = (textoForcado ?? input).trim();
     if (!texto || loading) return;
@@ -232,6 +237,45 @@ export default function Chat({ messages, setMessages }) {
     }
   }
 
+  function marcarGravando(valor) {
+    recordingRef.current = valor;
+    setRecording(valor);
+  }
+
+  function cancelarDitado() {
+    if (!ditadoRef.current) return;
+    ditadoRef.current.cancelar();
+    ditadoRef.current = null;
+    marcarGravando(false);
+  }
+
+  // Texto aparece enquanto a pessoa fala. Se o navegador não der conta, cai na
+  // gravação comum, que transcreve no servidor ao final.
+  function iniciarFala() {
+    if (recordingRef.current || abrindoMicRef.current) return;
+    if (!usarDitadoRef.current) { iniciarGravacao(); return; }
+
+    const antes = input.trim();
+    const mostrar = texto => setInput([antes, texto].filter(Boolean).join(" "));
+    marcarGravando(true);
+    ditadoRef.current = iniciarDitado({
+      onTexto: mostrar,
+      onFim: ({ texto, erro }) => {
+        const aindaFalando = recordingRef.current;
+        ditadoRef.current = null;
+        marcarGravando(false);
+        if (texto) { mostrar(texto); return; }
+        if (erro === "not-allowed") showAlert(...ERROS_MICROFONE.NotAllowedError);
+        else if (erro === "audio-capture") showAlert(...ERROS_MICROFONE.NotFoundError);
+        else if (erro) {
+          usarDitadoRef.current = false;
+          if (aindaFalando) iniciarGravacao();
+          else showAlert("Tente de novo", "A transcrição ao vivo não funciona neste aparelho. Na próxima, o texto aparece quando você parar de gravar.");
+        } else showAlert("Não ouvi nada", "Confira se o microfone não está no mudo e fale um pouco mais perto.");
+      },
+    });
+  }
+
   async function iniciarGravacao() {
     if (recordingRef.current || abrindoMicRef.current) return;
     const pedido = ++pedidoMicRef.current;
@@ -258,8 +302,7 @@ export default function Chat({ messages, setMessages }) {
       mr.start();
       streamRef.current = stream;
       mediaRecorderRef.current = mr;
-      recordingRef.current = true;
-      setRecording(true);
+      marcarGravando(true);
     } catch (err) {
       stream?.getTracks().forEach(t => t.stop());
       if (pedido !== pedidoMicRef.current) return;
@@ -275,13 +318,14 @@ export default function Chat({ messages, setMessages }) {
       pedidoMicRef.current++;
       return;
     }
-    mediaRecorderRef.current?.stop();
-    recordingRef.current = false;
-    setRecording(false);
+    if (ditadoRef.current) ditadoRef.current.parar();
+    else mediaRecorderRef.current?.stop();
+    marcarGravando(false);
   }
 
   useEffect(() => () => {
     pedidoMicRef.current++;
+    ditadoRef.current?.cancelar();
     clearTimeout(holdTimerRef.current);
     streamRef.current?.getTracks().forEach(t => t.stop());
     streamRef.current = null;
@@ -289,17 +333,16 @@ export default function Chat({ messages, setMessages }) {
 
   function handleMicClick() {
     if (recordingRef.current) pararGravacao();
-    else iniciarGravacao();
+    else iniciarFala();
   }
 
   // Mobile: toque curto = toggle, segurar = gravar enquanto segura
   function handleTouchStart(e) {
     e.preventDefault();
-    pressStartRef.current = Date.now();
     isHoldModeRef.current = false;
     holdTimerRef.current = setTimeout(() => {
       isHoldModeRef.current = true;
-      iniciarGravacao();
+      if (!recordingRef.current) iniciarFala();
     }, 350);
   }
 
@@ -311,6 +354,13 @@ export default function Chat({ messages, setMessages }) {
     } else {
       handleMicClick();
     }
+  }
+
+  // O Android cancela o toque quando abre um menu ou o pedido de permissão. Não
+  // é a pessoa soltando o botão: segue gravando e um novo toque encerra.
+  function handleTouchCancel() {
+    clearTimeout(holdTimerRef.current);
+    isHoldModeRef.current = false;
   }
 
   function carregarArquivo(file) {
@@ -361,7 +411,7 @@ export default function Chat({ messages, setMessages }) {
   }
 
   const placeholder = recording
-    ? "Gravando... toque no microfone para parar"
+    ? "Ouvindo... toque no microfone para parar"
     : transcrevendo
     ? "Transcrevendo..."
     : preview
@@ -493,6 +543,7 @@ export default function Chat({ messages, setMessages }) {
             }}
             placeholder={placeholder}
             disabled={loading}
+            readOnly={recording}
             rows={1}
             style={{ maxHeight: "150px" }}
             className="w-full bg-transparent px-4 pt-3 pb-2 text-[16px] text-cinza-50 placeholder-cinza-350 focus:outline-none resize-none overflow-y-auto leading-relaxed disabled:opacity-50"
@@ -516,7 +567,9 @@ export default function Chat({ messages, setMessages }) {
               onClick={handleMicClick}
               onTouchStart={handleTouchStart}
               onTouchEnd={handleTouchEnd}
-              className={`relative w-10 h-10 flex items-center justify-center rounded-full transition-all select-none
+              onTouchCancel={handleTouchCancel}
+              onContextMenu={e => e.preventDefault()}
+              className={`relative w-10 h-10 flex items-center justify-center rounded-full transition-all select-none touch-none
                 ${recording ? "" : "text-cinza-200 hover:bg-cinza-700 hover:text-roxo-400"}`}>
               {recording ? (
                 <>
