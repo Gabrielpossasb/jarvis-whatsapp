@@ -134,7 +134,7 @@ async function respostaTarefa(dados, dataRegistro) {
     temHora && !ehRecorrente ? `⏰ Horário: ${dados.hora}` : ``,
     horaLembrete1h ? `🔔 Lembrete: ${horaLembrete1h} (1h antes)` : ``,
     temLembrete ? `📆 Lembretes: toda ${dados.dias_lembrete} às ${dados.hora_lembrete}` : ``,
-    !temHora && !temLembrete && !isBacklog ? `📢 Aparece no resumo das 7h` : ``,
+    !temHora && !temLembrete && !isBacklog ? `📢 Aparece no resumo da manhã` : ``,
     ``, `🤖 _${dados.entendimento}_`,
   ].filter(l => l !== "").join("\n");
 }
@@ -819,7 +819,8 @@ async function handleWebhook(req, res) {
     const remoteJid = data?.key?.remoteJid;
     const fromMe = data?.key?.fromMe;
 
-    if (remoteJid !== CONFIG.NUMERO_AUTORIZADO) return;
+    // Sem número configurado, undefined === undefined deixaria passar qualquer um.
+    if (!CONFIG.NUMERO_AUTORIZADO || remoteJid !== CONFIG.NUMERO_AUTORIZADO) return;
     if (fromMe === true && !data?.pushName) return;
 
     const message = data?.message;
@@ -878,7 +879,7 @@ async function handleWebChat(req, res) {
     if (!texto) return res.status(400).json({ erro: "texto obrigatório" });
 
     // Usa o número autorizado como ID de sessão para manter estado (pendingTaskAdd etc.)
-    const sessionId = CONFIG.NUMERO_AUTORIZADO;
+    const sessionId = CONFIG.NUMERO_AUTORIZADO || "web";
     const resultado = await processarMensagem(texto, sessionId, "web");
 
     res.json(resultado);
@@ -893,7 +894,7 @@ async function handleMensagemArquivo(req, res) {
     const { base64, mimetype, texto } = req.body;
     if (!base64 || !mimetype) return res.status(400).json({ erro: "base64 e mimetype obrigatórios" });
 
-    const sessionId = CONFIG.NUMERO_AUTORIZADO;
+    const sessionId = CONFIG.NUMERO_AUTORIZADO || "web";
     if (mimetype.startsWith("image/") || mimetype === "application/pdf") {
       const plano = await detectarPlanoFaculdadeDeArquivo(base64, mimetype, sessionId);
       if (plano) return res.json(plano);

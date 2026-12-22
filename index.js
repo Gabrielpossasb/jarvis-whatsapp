@@ -5,10 +5,9 @@
 const express = require("express");
 const cors = require("cors");
 const { handleWebhook, handleWebChat, handleMensagemArquivo, handleTranscricaoAudio, handleExtratoUpload, handleExtratoConfirmar } = require("./handlers/webhook");
-const { enviarPush } = require("./services/push");
 const { buscarUsoOpenAI } = require("./services/usage");
 const { buscarConfig, salvarConfig } = require("./services/config");
-const { iniciarCronJobs, atualizarCronJobs } = require("./cron/jobs");
+const { iniciarCronJobs, atualizarCronJobs, recuperarAvisosPerdidos } = require("./cron/jobs");
 const { supabase } = require("./services/supabase");
 const { inicializarTabelaTarefas, buscarTodasTarefas, alterarCategoriaTarefa } = require("./services/tarefas");
 const { inicializarCategorias, getListaCategorias, adicionarCategoria, listarTodas } = require("./services/categorias");
@@ -188,5 +187,6 @@ app.listen(PORT, async () => {
   await limparEstadosAntigos();
   const config = await buscarConfig();
   iniciarCronJobs(config);
+  await recuperarAvisosPerdidos(config);
   console.log("✅ JARVIS pronto!");
 });

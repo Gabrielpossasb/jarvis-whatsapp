@@ -3,19 +3,40 @@
 // ─────────────────────────────────────────────
 
 const cron = require("node-cron");
-const { CONFIG, DIAS_SEMANA } = require("../config");
-const { enviarMensagem } = require("../services/evolution");
 const { getEmoji } = require("../services/categorias");
 const {
-  buscarTarefasDoDia, buscarTarefasComLembreteHoje,
+  buscarTarefasDoDia, buscarTodasTarefas,
   marcarLembreteEnviado, buscarTarefasVencidas, buscarTarefasEsquecidas,
 } = require("../services/tarefas");
-const { agora, formatarData, formatarHora } = require("../utils/date");
+const { agora, formatarData } = require("../utils/date");
+const { calcularLembretes, juntarChave } = require("../services/lembretes");
+const { notificar } = require("../services/notificar");
 const { executarComLog } = require("../services/cron-logs");
 const { limparEstadosAntigos } = require("../services/pending-states");
 const { enviarPush } = require("../services/push");
 
 const DIAS_NOME_PT = ["Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado"];
+const MAX_LINHAS_PUSH = 8;
+
+function paraISO(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function limitarLinhas(linhas) {
+  if (linhas.length <= MAX_LINHAS_PUSH) return linhas.join("\n");
+  return [...linhas.slice(0, MAX_LINHAS_PUSH), `+ ${linhas.length - MAX_LINHAS_PUSH} no app`].join("\n");
+}
+
+// Uma falha no meio da lista não pode impedir os avisos seguintes, mas precisa
+// aparecer em cron_logs no fim.
+async function paraCada(itens, fn) {
+  const erros = [];
+  for (const item of itens) {
+    try { await fn(item); } catch (err) { erros.push(err.message); }
+  }
+  if (erros.length > 0) throw new Error(`${erros.length} de ${itens.length} aviso(s) falharam: ${erros[0]}`);
+}
+
 const TIPO_EMOJI_FAC = { prova: "📝", atividade: "📋", ead: "💻", aviso: "📢" };
 
 // ── Resumo diário matinal ─────────────────────────────────────────
@@ -59,9 +80,11 @@ async function enviarResumoDiario() {
   const temEventos = eventosAcad.length > 0;
 
   if (!temAulas && !temTarefas && !temEventos) {
-    await enviarMensagem(CONFIG.NUMERO_AUTORIZADO,
-      `🌅 *Bom dia, Gabriel!*\n${nomeDia}, ${dataHoje}\n\nDia livre — sem aulas nem tarefas! 🎉`);
-    await enviarPush("🌅 Bom dia, Gabriel!", "Dia livre! 🎉");
+    await notificar({
+      titulo: "🌅 Bom dia, Gabriel!",
+      corpo: "Dia livre! 🎉",
+      whatsapp: `🌅 *Bom dia, Gabriel!*\n${nomeDia}, ${dataHoje}\n\nDia livre — sem aulas nem tarefas! 🎉`,
+    });
     return;
   }
 
@@ -109,62 +132,84 @@ async function enviarResumoDiario() {
   }
 
   msg += `\nBora! 💪`;
-  await enviarMensagem(CONFIG.NUMERO_AUTORIZADO, msg);
 
-  const resumoPush = [
-    temAulas ? `${aulasHoje.length} aula(s)` : null,
-    temEventos ? `${eventosAcad.length} compromisso(s)` : null,
-    temTarefas ? `${tarefas.length} tarefa(s)` : null,
-  ].filter(Boolean).join(" • ");
-  await enviarPush("🌅 Bom dia, Gabriel!", resumoPush);
+  const linhasPush = [
+    ...eventosAcad.map(e => `${TIPO_EMOJI_FAC[e.tipo] || "📅"} ${e.titulo}${e.disciplina ? ` — ${e.disciplina}` : ""}${e.hora ? ` às ${e.hora.slice(0, 5)}` : ""}`),
+    ...[...tarefas].sort((a, b) => (a.hora || "99").localeCompare(b.hora || "99")).map(t => `${t.hora ? `⏰ ${t.hora}` : "📌"} ${t.descricao}`),
+    ...aulasHoje.map(a => `🎓 ${a.inicio} ${a.disciplina}`),
+  ];
+  await notificar({ titulo: "🌅 Bom dia, Gabriel!", corpo: limitarLinhas(linhasPush), whatsapp: msg });
 }
 
-// ── Lembretes a cada 15min ────────────────────────────────────────
+// ── Lembretes a cada 5min ─────────────────────────────────────────
+function textoFalta(falta, hora) {
+  const min = Math.round(falta);
+  if (min <= 0) return min === 0 ? `Agora, às ${hora}` : `Era às ${hora}`;
+  return min === 60 ? `Daqui 1h, às ${hora}` : `Daqui ${min} min, às ${hora}`;
+}
+
 async function verificarLembretes() {
-  const agr = agora();
-  const dataHoje = formatarData(agr);
-  const horaAtual = formatarHora(agr);
-  const em1hora = new Date(agr.getTime() + 60 * 60 * 1000);
-  const horaEm1h = formatarHora(em1hora);
+  const pendentes = calcularLembretes(await buscarTodasTarefas(), agora());
 
-  // 1. Lembretes de tarefas do dia (hora da tarefa)
-  const tarefasDoDia = await buscarTarefasDoDia(dataHoje);
-  for (const t of tarefasDoDia) {
-    if (!t.hora || t.lembreteEnviado === "Sim") continue;
-    const ehRecorrente = t.recorrente !== "Não";
-    const horaGatilho = ehRecorrente ? horaAtual : horaEm1h;
-
-    if (t.hora === horaGatilho) {
-      const emoji = await getEmoji(t.categoria);
-      const msg = ehRecorrente
-        ? `⏰ *Lembrete!*\n${emoji} *${t.descricao}*\n🔁 Recorrente: ${t.recorrente}`
-        : `⏰ *Lembrete!*\nDaqui 1h: ${emoji} *${t.descricao}* às ${t.hora}`;
-      await enviarMensagem(CONFIG.NUMERO_AUTORIZADO, msg);
-      await enviarPush("⏰ Lembrete JARVIS", t.descricao);
-      if (!ehRecorrente) await marcarLembreteEnviado(t.linha, "Sim");
-    }
-  }
-
-  // 2. Lembretes independentes (diasLembrete + horaLembrete)
-  const tarefasComLembrete = await buscarTarefasComLembreteHoje();
-  for (const t of tarefasComLembrete) {
-    if (t.horaLembrete !== horaAtual) continue;
-    // Evita enviar mais de uma vez por dia (lembreteEnviado = última data enviada)
-    if (t.lembreteEnviado === dataHoje) continue;
-
+  await paraCada(pendentes, async ({ tarefa: t, tipo, chave, falta }) => {
     const emoji = await getEmoji(t.categoria);
-    const prazo = t.data && t.data !== "backlog" ? `\n📅 Prazo: ${t.data}` : "";
-    const msg = `🔔 *Lembrete programado!*\n${emoji} *${t.descricao}*${prazo}\n_Lembrete toda ${t.diasLembrete} às ${t.horaLembrete}_`;
-    await enviarMensagem(CONFIG.NUMERO_AUTORIZADO, msg);
-    await enviarPush("🔔 Lembrete JARVIS", t.descricao);
-    await marcarLembreteEnviado(t.linha, dataHoje);
-  }
+    if (tipo === "programado") {
+      const prazo = t.data && t.data !== "backlog" ? `Prazo: ${t.data}` : "Sem prazo definido";
+      await notificar({
+        titulo: `🔔 ${t.descricao}`,
+        corpo: prazo,
+        whatsapp: `🔔 *Lembrete programado!*\n${emoji} *${t.descricao}*\n📅 ${prazo}\n_Lembrete toda ${t.diasLembrete} às ${t.horaLembrete}_`,
+      });
+    } else {
+      const quando = tipo === "recorrente" ? `Hoje às ${t.hora}` : textoFalta(falta, t.hora);
+      await notificar({
+        titulo: `⏰ ${t.descricao}`,
+        corpo: quando,
+        whatsapp: `⏰ *Lembrete!*\n${emoji} *${t.descricao}*\n${quando}`,
+      });
+    }
+    // Só marca depois de enviar: se o push falhar, a próxima rodada tenta de novo.
+    t.lembreteEnviado = juntarChave(t.lembreteEnviado, chave);
+    await marcarLembreteEnviado(t.linha, t.lembreteEnviado);
+  });
+}
+
+// ── Provas e trabalhos que estão chegando (18h) ───────────────────
+const DIAS_AVISO_PROVA = [1, 3, 7];
+
+async function avisarEventosProximos() {
+  const { supabase } = require("../services/supabase");
+  const agr = agora();
+  const diasPorData = new Map(DIAS_AVISO_PROVA.map(n =>
+    [paraISO(new Date(agr.getFullYear(), agr.getMonth(), agr.getDate() + n)), n]
+  ));
+
+  const { data, error } = await supabase
+    .from("faculdade_eventos")
+    .select("tipo, titulo, disciplina, data, hora")
+    .in("data", [...diasPorData.keys()])
+    .in("tipo", ["prova", "atividade"])
+    .eq("concluido", false)
+    .order("data");
+  if (error) throw error;
+  if (!data || data.length === 0) return;
+
+  const linhas = data.map(e => {
+    const n = diasPorData.get(e.data);
+    const quando = n === 1 ? "Amanhã" : `Em ${n} dias`;
+    return `${TIPO_EMOJI_FAC[e.tipo]} ${quando}: ${e.titulo}${e.disciplina ? ` — ${e.disciplina}` : ""}${e.hora ? ` às ${e.hora.slice(0, 5)}` : ""}`;
+  });
+  await notificar({
+    titulo: "🎓 Provas e trabalhos chegando",
+    corpo: limitarLinhas(linhas),
+    whatsapp: `🎓 *Provas e trabalhos chegando:*\n\n${linhas.join("\n")}`,
+  });
 }
 
 // ── Tarefas vencidas às 20h ───────────────────────────────────────
 async function verificarTarefasVencidas() {
   const vencidas = await buscarTarefasVencidas();
-  for (const t of vencidas) {
+  await paraCada(vencidas, async t => {
     const emoji = await getEmoji(t.categoria);
     const msg = [
       `⚠️ *Tarefa vencida!*`, ``,
@@ -174,9 +219,8 @@ async function verificarTarefasVencidas() {
       `✅ _"concluí ${t.descricao.toLowerCase()}"_`,
       `🗑️ _"excluir ${t.descricao.toLowerCase()}"_`,
     ].join("\n");
-    await enviarMensagem(CONFIG.NUMERO_AUTORIZADO, msg);
-    await enviarPush("⚠️ Tarefa vencida", t.descricao);
-  }
+    await notificar({ titulo: "⚠️ Tarefa vencida", corpo: `${t.descricao} — era para ${t.data}`, whatsapp: msg });
+  });
 }
 
 // ── Tarefas esquecidas toda segunda às 9h ─────────────────────────
@@ -198,7 +242,11 @@ async function verificarTarefasEsquecidas() {
     for (const t of itens) msg += `📌 ${t.descricao} _(desde ${t.dataCriacao})_\n`;
   }
   msg += `\n_"concluí [tarefa]" ou "excluir [tarefa]"_`;
-  await enviarMensagem(CONFIG.NUMERO_AUTORIZADO, msg);
+  await notificar({
+    titulo: `🔔 ${esquecidas.length} tarefa(s) parada(s) há mais de 7 dias`,
+    corpo: limitarLinhas(esquecidas.map(t => `📌 ${t.descricao}`)),
+    whatsapp: msg,
+  });
 }
 
 // ── Concluir eventos de faculdade cuja data já passou (00:10) ────
@@ -250,18 +298,49 @@ function iniciarCronJobs(config = {}) {
 
   _reagendar("resumo-diario",     `0 ${hora} * * *`,  () => executarComLog("resumo-diario", enviarResumoDiario), tz);
   _reagendar("lembrete-gastos",   `0 ${hora} * * *`,  () => executarComLog("lembrete-gastos", () => enviarPush("💰 Lembrete JARVIS", "Não esquece de registrar seus gastos de hoje!")), tz);
-  _reagendar("lembretes",         "*/15 * * * *",     () => executarComLog("lembretes", verificarLembretes), tz);
+  _reagendar("lembretes",         "*/5 * * * *",      () => executarComLog("lembretes", verificarLembretes), tz);
+  _reagendar("eventos-proximos",  "0 18 * * *",       () => executarComLog("eventos-proximos", avisarEventosProximos), tz);
   _reagendar("tarefas-vencidas",  "0 20 * * *",       () => executarComLog("tarefas-vencidas", verificarTarefasVencidas), tz);
   _reagendar("tarefas-esquecidas","0 9 * * 1",        () => executarComLog("tarefas-esquecidas", verificarTarefasEsquecidas), tz);
   _reagendar("limpar-estados",    "1 0 * * *",        () => executarComLog("limpar-estados", limparEstadosAntigos), tz);
   _reagendar("limpar-logs",       "5 0 * * *",        () => executarComLog("limpar-logs", limparLogsAntigos), tz);
   _reagendar("eventos-passados",  "10 0 * * *",       () => executarComLog("eventos-passados", concluirEventosPassados), tz);
 
-  console.log(`✅ Cron jobs: resumo/gastos ${hora}h | lembretes 15min | vencidas 20h | esquecidas seg 9h | limpeza 00:01/05 | eventos passados 00:10 [tz: ${tz}]`);
+  console.log(`✅ Cron jobs: resumo/gastos ${hora}h | lembretes 5min | provas 18h | vencidas 20h | esquecidas seg 9h | limpeza 00:01/05 | eventos passados 00:10 [tz: ${tz}]`);
 }
 
 function atualizarCronJobs(config) {
   iniciarCronJobs(config);
 }
 
-module.exports = { iniciarCronJobs, atualizarCronJobs };
+// Se o servidor estava fora do ar na hora de um aviso diário, manda ao voltar.
+// Hospedagem gratuita reinicia o processo sem avisar, e o node-cron não recupera
+// execução perdida.
+async function recuperarAvisosPerdidos(config = {}) {
+  const { supabase } = require("../services/supabase");
+  const agr = agora();
+  const diarios = [
+    ["resumo-diario", parseInt(config.hora_lembrete ?? "6", 10), enviarResumoDiario],
+    ["eventos-proximos", 18, avisarEventosProximos],
+    ["tarefas-vencidas", 20, verificarTarefasVencidas],
+  ];
+
+  for (const [nome, hora, fn] of diarios) {
+    const minutosAtras = agr.getHours() * 60 + agr.getMinutes() - hora * 60;
+    if (minutosAtras < 1 || minutosAtras > 6 * 60) continue;
+
+    const desde = new Date(Date.now() - (minutosAtras + 2) * 60000).toISOString();
+    const { data, error } = await supabase
+      .from("cron_logs").select("id")
+      .eq("nome_job", nome).in("status", ["sucesso", "em_progresso"])
+      .gte("iniciado_em", desde).limit(1);
+    if (error) { console.error("Erro ao checar avisos perdidos:", error.message); continue; }
+    if (data.length === 0) await executarComLog(nome, fn);
+  }
+}
+
+module.exports = {
+  iniciarCronJobs, atualizarCronJobs, recuperarAvisosPerdidos,
+  // Exported for testing
+  verificarLembretes, avisarEventosProximos, enviarResumoDiario,
+};

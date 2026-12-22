@@ -42,4 +42,17 @@ function proximoDiaSemana(diaNome, pular = false) {
   return formatarData(d);
 }
 
-module.exports = { agora, formatarData, formatarHora, amanha, proximoDiaSemana };
+// "DD/mmm" não guarda o ano: assume o mais próximo de hoje. Usar sempre o ano
+// corrente fazia "05/jan" nascer vencida em dezembro e "28/dez" nunca vencer em janeiro.
+function resolverData(texto, ref) {
+  const m = String(texto || "").trim().replace(/\.$/, "").toLowerCase().match(/^(\d{1,2})\/([a-zç]{3})$/);
+  if (!m) return null;
+  const mes = MESES_CURTOS.indexOf(m[2]);
+  if (mes === -1) return null;
+  const base = ref || agora();
+  return [-1, 0, 1]
+    .map(d => new Date(base.getFullYear() + d, mes, Number(m[1])))
+    .sort((a, b) => Math.abs(a - base) - Math.abs(b - base))[0];
+}
+
+module.exports = { resolverData, agora, formatarData, formatarHora, amanha, proximoDiaSemana };

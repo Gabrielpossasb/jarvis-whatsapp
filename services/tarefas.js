@@ -4,7 +4,7 @@
 
 const { supabase } = require("./supabase");
 const { MESES, DIAS_SEMANA } = require("../config");
-const { agora, formatarData } = require("../utils/date");
+const { agora, formatarData, resolverData } = require("../utils/date");
 
 // Cache de tarefas
 let _tarefasCache = null;
@@ -136,16 +136,6 @@ async function buscarTarefasConcluidasHoje() {
   return tarefas.filter(t => t.dataConclusao === hoje);
 }
 
-async function buscarTarefasComLembreteHoje() {
-  const tarefas = await buscarTodasTarefas();
-  const diaHoje = DIAS_SEMANA[agora().getDay()];
-  return tarefas.filter(t => {
-    if (t.status === "Concluída") return false;
-    if (!t.diasLembrete || !t.horaLembrete) return false;
-    return recorreBateDia(t.diasLembrete, diaHoje);
-  });
-}
-
 async function buscarBacklog() {
   const tarefas = await buscarTodasTarefas();
   return tarefas.filter(t => t.data === "backlog" && t.status !== "Concluída");
@@ -167,37 +157,23 @@ async function buscarTarefasPorPeriodo(periodo, categoria) {
 async function buscarTarefasVencidas() {
   const tarefas = await buscarTodasTarefas();
   const hoje = agora();
-  const MESES_MAP = {jan:0,fev:1,mar:2,abr:3,mai:4,jun:5,jul:6,ago:7,set:8,out:9,nov:10,dez:11};
+  const hojeZerado = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
 
   return tarefas.filter(t => {
-    if (t.status === "Concluída") return false;
-    if (t.data === "backlog" || t.recorrente !== "Não" || !t.data) return false;
-    const partes = t.data.split("/");
-    if (partes.length !== 2) return false;
-    const dia = parseInt(partes[0]);
-    const mes = MESES_MAP[partes[1].toLowerCase()];
-    if (isNaN(dia) || mes === undefined) return false;
-    const dataTarefa = new Date(hoje.getFullYear(), mes, dia);
-    const hojeZerado = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
-    return dataTarefa < hojeZerado;
+    if (t.status === "Concluída" || t.recorrente !== "Não") return false;
+    const dataTarefa = resolverData(t.data, hoje);
+    return dataTarefa !== null && dataTarefa < hojeZerado;
   });
 }
 
 async function buscarTarefasEsquecidas() {
   const tarefas = await buscarTodasTarefas();
   const hoje = agora();
-  const MESES_MAP = {jan:0,fev:1,mar:2,abr:3,mai:4,jun:5,jul:6,ago:7,set:8,out:9,nov:10,dez:11};
 
   return tarefas.filter(t => {
     if (t.status === "Concluída") return false;
-    if (!t.dataCriacao) return false;
-    const partes = t.dataCriacao.split("/");
-    if (partes.length !== 2) return false;
-    const dia = parseInt(partes[0]);
-    const mes = MESES_MAP[partes[1].toLowerCase()];
-    if (isNaN(dia) || mes === undefined) return false;
-    const dataCriacao = new Date(hoje.getFullYear(), mes, dia);
-    return (hoje - dataCriacao) / (1000 * 60 * 60 * 24) >= 7;
+    const dataCriacao = resolverData(t.dataCriacao, hoje);
+    return dataCriacao !== null && (hoje - dataCriacao) / (1000 * 60 * 60 * 24) >= 7;
   });
 }
 
@@ -278,7 +254,6 @@ module.exports = {
   buscarTodasTarefas,
   buscarTarefasDoDia,
   buscarTarefasConcluidasHoje,
-  buscarTarefasComLembreteHoje,
   buscarBacklog,
   buscarTarefasPorPeriodo,
   buscarTarefasVencidas,
@@ -289,4 +264,5 @@ module.exports = {
   alterarCategoriaTarefa,
   alterarTarefa,
   marcarLembreteEnviado,
+  recorreBateDia,
 };
