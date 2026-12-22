@@ -9,7 +9,9 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test:e2e": "playwright test",
-    "test:e2e:ui": "playwright test --ui"
+    "test:e2e:ui": "playwright test --ui",
+    "demo:login": "node scripts/gravar-demo.mjs --login",
+    "demo:gravar": "node scripts/gravar-demo.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.106.2",

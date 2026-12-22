@@ -18,3 +18,15 @@ jarvis-web/test-results/
 jarvis-web/playwright-report/
 jarvis-web/blob-report/
 jarvis-web/.cache/
+
+# perfil do Chrome usado para gravar a demo: contem a SESSAO AUTENTICADA
+# do Supabase (JWT e refresh token no localStorage). Nunca commitar.
+jarvis-web/.demo-perfil/
+
+# material bruto da gravacao
+docs/demo/tmp/
+
+# gravação da demo: sessão do Chrome e vídeo temporário
+jarvis-web/.demo-perfil/
+docs/demo/tmp/
+docs/demo/*.webm
