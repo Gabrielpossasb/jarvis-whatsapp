@@ -3,6 +3,7 @@ import logo from "../assets/logo-transparent.png";
 import { useHeader } from "../contexts/useHeader";
 import Modal from "../components/Modal";
 import { api } from "../lib/api";
+import { prepararAudio } from "../lib/audio";
 
 const ONESIGNAL_APP_ID = import.meta.env.VITE_ONESIGNAL_APP_ID;
 
@@ -15,6 +16,12 @@ function MicIcon({ size = 20 }) {
   );
 }
 
+
+const ERROS_MICROFONE = {
+  NotAllowedError: ["Microfone bloqueado", "O navegador não tem permissão para usar o microfone. Libere nas configurações do site (ícone ao lado do endereço) ou nas permissões do app e tente de novo."],
+  NotFoundError: ["Nenhum microfone encontrado", "Conecte um microfone ou escolha um nas configurações de som do aparelho."],
+  NotReadableError: ["Microfone ocupado", "Outro programa pode estar usando o microfone. Feche-o e tente de novo."],
+};
 
 export default function Chat({ messages, setMessages }) {
   const { setCfg } = useHeader();
@@ -32,6 +39,8 @@ export default function Chat({ messages, setMessages }) {
   const holdTimerRef = useRef(null);
   const isHoldModeRef = useRef(false);
   const recordingRef = useRef(false);
+  const pedidoMicRef = useRef(0); // muda quando o pedido de microfone em andamento é cancelado
+  const abrindoMicRef = useRef(false);
   const [keyboardOffset, setKeyboardOffset] = useState(0);
   const [pushStatus, setPushStatus] = useState(
     () => typeof Notification !== "undefined" && Notification.permission === "granted"
@@ -195,54 +204,88 @@ export default function Chat({ messages, setMessages }) {
     setLoading(false);
   }
 
-  async function transcreverAudioInput(base64) {
+  async function transcreverGravacao(blob, nomeMicrofone) {
     setTranscrevendo(true);
     try {
+      const { base64, mimetype, silencioso } = await prepararAudio(blob);
+      if (!base64 || silencioso) {
+        showAlert("Não ouvi nada", `O microfone${nomeMicrofone ? ` "${nomeMicrofone}"` : ""} não captou som. Confira se ele não está no mudo e se é o microfone certo nas configurações de som.`);
+        return;
+      }
       const res = await api("/api/audio/transcrever", {
         method: "POST",
-        body: JSON.stringify({ base64, mimetype: "audio/webm" }),
+        body: JSON.stringify({ base64, mimetype }),
       });
-      const data = await res.json();
-      if (data.texto) {
-        setInput(data.texto);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showAlert("Não consegui transcrever", data.erro || data.error || "O servidor não respondeu como esperado. Tente de novo.");
+      } else if (!data.texto?.trim()) {
+        showAlert("Não entendi o áudio", "Tente falar mais perto do microfone.");
+      } else {
+        setInput(atual => atual.trim() ? `${atual.trim()} ${data.texto}` : data.texto);
         setTimeout(() => textareaRef.current?.focus(), 50);
       }
     } catch {
-      // silently ignore
+      showAlert("Sem conexão", "Não consegui enviar o áudio. Verifique a internet e tente de novo.");
+    } finally {
+      setTranscrevendo(false);
     }
-    setTranscrevendo(false);
   }
 
   async function iniciarGravacao() {
-    if (recordingRef.current) return;
+    if (recordingRef.current || abrindoMicRef.current) return;
+    const pedido = ++pedidoMicRef.current;
+    abrindoMicRef.current = true;
+    let stream;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      streamRef.current = stream;
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      // Soltou o botão ou saiu da tela enquanto o microfone abria: sem isto a
+      // gravação começava depois do cancelamento e ficava ligada sozinha.
+      if (pedido !== pedidoMicRef.current) {
+        stream.getTracks().forEach(t => t.stop());
+        return;
+      }
       const mr = new MediaRecorder(stream);
       const chunks = [];
       mr.ondataavailable = e => chunks.push(e.data);
       mr.onstop = () => {
-        const blob = new Blob(chunks, { type: "audio/webm" });
-        const reader = new FileReader();
-        reader.onload = ev => transcreverAudioInput(ev.target.result.split(",")[1]);
-        reader.readAsDataURL(blob);
+        const nomeMicrofone = stream.getAudioTracks()[0]?.label;
         stream.getTracks().forEach(t => t.stop());
+        if (streamRef.current !== stream) return; // saiu da tela
+        streamRef.current = null;
+        transcreverGravacao(new Blob(chunks, { type: mr.mimeType || chunks[0]?.type }), nomeMicrofone);
       };
       mr.start();
+      streamRef.current = stream;
       mediaRecorderRef.current = mr;
       recordingRef.current = true;
       setRecording(true);
-    } catch {
-      // mic not available or permission denied
+    } catch (err) {
+      stream?.getTracks().forEach(t => t.stop());
+      if (pedido !== pedidoMicRef.current) return;
+      const [titulo, corpo] = ERROS_MICROFONE[err.name] || ["Não consegui gravar", `O microfone não abriu (${err.name || "erro desconhecido"}).`];
+      showAlert(titulo, corpo);
+    } finally {
+      abrindoMicRef.current = false;
     }
   }
 
   function pararGravacao() {
-    if (!recordingRef.current) return;
+    if (!recordingRef.current) {
+      pedidoMicRef.current++;
+      return;
+    }
     mediaRecorderRef.current?.stop();
     recordingRef.current = false;
     setRecording(false);
   }
+
+  useEffect(() => () => {
+    pedidoMicRef.current++;
+    clearTimeout(holdTimerRef.current);
+    streamRef.current?.getTracks().forEach(t => t.stop());
+    streamRef.current = null;
+  }, []);
 
   function handleMicClick() {
     if (recordingRef.current) pararGravacao();
@@ -317,7 +360,9 @@ export default function Chat({ messages, setMessages }) {
       .replace(/\n/g, "<br/>");
   }
 
-  const placeholder = transcrevendo
+  const placeholder = recording
+    ? "Gravando... toque no microfone para parar"
+    : transcrevendo
     ? "Transcrevendo..."
     : preview
     ? "Legenda opcional..."
@@ -466,6 +511,8 @@ export default function Chat({ messages, setMessages }) {
 
             {/* Botão microfone */}
             <button
+              aria-label={recording ? "Parar gravação" : "Gravar áudio"}
+              disabled={transcrevendo}
               onClick={handleMicClick}
               onTouchStart={handleTouchStart}
               onTouchEnd={handleTouchEnd}

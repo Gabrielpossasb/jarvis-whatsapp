@@ -925,8 +925,15 @@ async function handleTranscricaoAudio(req, res) {
     const texto = await transcreverAudio(base64, mimetype);
     res.json({ texto });
   } catch (err) {
-    console.error("Erro transcrição áudio:", err);
-    res.status(500).json({ erro: err.message });
+    // O erro do axios inteiro traria a chave da OpenAI nos headers para o log.
+    const status = err.response?.status;
+    console.error("Erro transcrição áudio:", status || "", err.response?.data?.error?.message || err.message);
+    const MOTIVOS = {
+      400: "A OpenAI não aceitou este áudio. Tente gravar de novo.",
+      401: "A chave da OpenAI foi recusada. Confira OPENAI_API_KEY no servidor.",
+      429: "A conta da OpenAI está sem crédito ou atingiu o limite de uso.",
+    };
+    res.status(500).json({ erro: MOTIVOS[status] || "O serviço de transcrição falhou. Tente de novo em instantes." });
   }
 }
 

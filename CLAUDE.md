@@ -97,7 +97,7 @@ REGRA DE QUALIDADE: não polua a memória. Registre só o que ajuda uma sessão 
 
 - **Nunca tocar em `.env` ou credenciais** — variáveis de ambiente ficam no Render/Vercel, nunca no repositório.
 - **Commit pequeno por etapa** — uma funcionalidade ou refatoração por commit, mensagem clara no imperativo.
-- **Rodar `npm test` antes de cada commit** — os 82 testes do backend devem passar antes de qualquer mudança ir para o repo. Se um teste quebrar, investigar a causa antes de prosseguir.
+- **Rodar `npm test` antes de cada commit** — os 85 testes do backend devem passar antes de qualquer mudança ir para o repo. Se um teste quebrar, investigar a causa antes de prosseguir.
 
 ## Convenções
 

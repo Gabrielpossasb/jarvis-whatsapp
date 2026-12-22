@@ -199,10 +199,22 @@ Se todas estiverem corretas, retorne array vazio: []`;
   return JSON.parse(content.replace(/```json|```/g, "").trim());
 }
 
+// A OpenAI usa a extensão do arquivo para saber o formato; mandar tudo como
+// .ogg fazia áudio gravado em outros formatos ser recusado ou mal transcrito.
+const EXTENSAO_AUDIO = {
+  "audio/webm": "webm", "audio/ogg": "ogg", "audio/wav": "wav", "audio/x-wav": "wav",
+  "audio/mp4": "mp4", "audio/x-m4a": "m4a", "audio/mpeg": "mp3",
+};
+
+function nomeArquivoAudio(mimetype) {
+  const tipo = String(mimetype || "").split(";")[0].trim().toLowerCase();
+  return `audio.${EXTENSAO_AUDIO[tipo] || "ogg"}`;
+}
+
 async function transcreverAudio(base64, mimetype) {
   const buffer = Buffer.from(base64, "base64");
   const formData = new FormData();
-  formData.append("file", buffer, { filename: "audio.ogg", contentType: mimetype || "audio/ogg" });
+  formData.append("file", buffer, { filename: nomeArquivoAudio(mimetype), contentType: mimetype || "audio/ogg" });
   formData.append("model", MODELOS.audio);
   formData.append("language", "pt");
 
@@ -684,4 +696,5 @@ Mensagem: "${texto.replace(/"/g, "'")}"`;
   }
 }
 
-module.exports = { extrairDados, revisarCategorias, revisarCategoriasGastos, transcreverAudio, analisarImagem, analisarPDF, extrairExtrato, extrairExtratoTexto, extrairEventoFaculdadeIA, extrairPlanoFaculdadeIA, calcularMediaFaculdadeIA, extrairComandoPSHIA };
+module.exports = {
+  nomeArquivoAudio, extrairDados, revisarCategorias, revisarCategoriasGastos, transcreverAudio, analisarImagem, analisarPDF, extrairExtrato, extrairExtratoTexto, extrairEventoFaculdadeIA, extrairPlanoFaculdadeIA, calcularMediaFaculdadeIA, extrairComandoPSHIA };
