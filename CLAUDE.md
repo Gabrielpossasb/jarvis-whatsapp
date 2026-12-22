@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 JARVIS é um assistente pessoal via WhatsApp: um servidor Node.js/Express que recebe mensagens (texto, áudio, foto, PDF) via webhook da Evolution API, interpreta com OpenAI (GPT-4o-mini / Whisper / Vision), e gerencia gastos, tarefas, estoque e calendário de faculdade. Tem também um frontend React (`jarvis-web/`) que consome as mesmas rotas da API e o Supabase diretamente.
 
 Dois projetos Node independentes no mesmo repo, cada um com seu próprio `package.json`:
-- raiz (`/`) — backend, hospedado no Railway
+- raiz (`/`) — backend, hospedado no Render (plano gratuito, `render.yaml`)
 - `jarvis-web/` — frontend Vite/React, hospedado no Vercel
 
 ## Comandos
@@ -38,7 +38,7 @@ npm run preview        # preview do build
 
 **Eventos de faculdade em lote**: `handlers/faculdade.js` (`processarEventoFaculdadeIntervalo`) resolve pedidos do tipo "todas as aulas de X até o dia Y" cruzando o `dia` da disciplina em `faculdade_aulas` com o intervalo de datas pedido, e **explode em uma linha por ocorrência** em `faculdade_eventos` (não há campo de intervalo na tabela). Como pode afetar várias linhas de uma vez, esse fluxo sempre pede confirmação antes de gravar — reaproveita `services/pending-states.js` com `state_type: "evento_faculdade_lote"`, no mesmo padrão do fluxo de extrato bancário.
 
-**Estado de conversa em duas camadas**: `state.js` guarda `Map`s em RAM (`pendingReviews`, `pendingTaskAdd`, `pendingExtrato`, `pendingMultiTarefas`) para uso imediato, mas `services/pending-states.js` persiste o mesmo tipo de estado na tabela `pending_states` do Supabase (cache RAM → fallback Supabase em `obterEstado`), porque o Railway reinicia o processo em cada deploy e o RAM sozinho perderia confirmações em andamento. Ao adicionar um novo fluxo de confirmação multi-etapa (ex: "aprovar tudo", edição de lote), prefira o padrão persistido de `pending-states.js` em vez de um `Map` novo em `state.js`. `state_type` é string livre (sem CHECK constraint no banco — removido em `migrations/002_drop_pending_states_type_check.sql` porque travava toda vez que um fluxo novo era adicionado).
+**Estado de conversa em duas camadas**: `state.js` guarda `Map`s em RAM (`pendingReviews`, `pendingTaskAdd`, `pendingExtrato`, `pendingMultiTarefas`) para uso imediato, mas `services/pending-states.js` persiste o mesmo tipo de estado na tabela `pending_states` do Supabase (cache RAM → fallback Supabase em `obterEstado`), porque o Render reinicia o processo em cada deploy e o RAM sozinho perderia confirmações em andamento. Ao adicionar um novo fluxo de confirmação multi-etapa (ex: "aprovar tudo", edição de lote), prefira o padrão persistido de `pending-states.js` em vez de um `Map` novo em `state.js`. `state_type` é string livre (sem CHECK constraint no banco — removido em `migrations/002_drop_pending_states_type_check.sql` porque travava toda vez que um fluxo novo era adicionado).
 
 **Memória de contexto para perguntas de esclarecimento**: quando o bot pergunta algo e precisa da resposta do usuário pra continuar (disciplina ausente num evento de faculdade, `nao_suportado`, `nao_entendi`, ou "não encontrei essa tarefa" em `concluir`/`excluir`/`mudar_categoria`/`alterar_tarefa`), ele salva `state_type: "esclarecimento"` com `{ tipoOrigem, textoOriginal, contextoParcial }` antes de perguntar. Um bloco dedicado no topo de `processarMensagem` combina a resposta seguinte com o texto original (ou, no caso de tarefa não encontrada, já sabe a ação e só refaz `encontrarTarefa`) e reprocessa — assim o usuário não precisa repetir a mensagem inteira. Ao adicionar um novo ponto onde o bot pergunta algo, salve esse estado em vez de só responder e esquecer o contexto.
 
@@ -57,6 +57,8 @@ npm run preview        # preview do build
 **Tudo no Supabase**: tarefas, gastos, estoque, faculdade, configurações e cron_logs vivem todos no Postgres do Supabase (`services/supabase.js`). Tarefas e gastos são manipulados via `services/tarefas.js` (nome legado do arquivo era `sheets.js`, de uma versão anterior que usava Google Sheets — isso não existe mais no projeto; não recriar essa dependência).
 
 **Cron jobs** (`cron/jobs.js`, `node-cron`, timezone fixo `America/Campo_Grande` em `config.js`): todo job é registrado via `executarComLog` (`services/cron-logs.js`), que grava o resultado na tabela `cron_logs` — sempre envolva jobs novos nesse wrapper para manter a observabilidade. `iniciarCronJobs`/`atualizarCronJobs` permitem reconfigurar horário/timezone em runtime a partir da tabela `configuracoes` (editável pelo frontend em `/api/config`), sem precisar reiniciar o processo.
+
+**Todo aviso ao usuário passa por `services/notificar.js`**: o push (OneSignal) é o canal principal e o WhatsApp é um extra opcional que nunca pode derrubá-lo. Não chamar `enviarMensagem` direto de um cron job: foi o que deixou os lembretes sem chegar por semanas. `enviarPush` lança erro de propósito, para a falha aparecer em `cron_logs`. Quem decide o que está na hora é `calcularLembretes` (`services/lembretes.js`), por janela de tempo e com uma chave de data/hora gravada em `lembrete_enviado`. Datas `DD/mmm` não têm ano: converter sempre com `resolverData` (`utils/date.js`).
 
 **Categorias dinâmicas, separadas por tipo**: `services/categorias.js` busca categorias do banco com cache — nunca hardcode uma lista de categorias no código; elas são definidas pelo usuário e podem mudar. A tabela `categorias` tem uma coluna `tipo` (`"tarefa" | "gasto" | "ganho"`, `migrations/003_categorias_tipo.sql`) — `getCategorias`/`getListaCategorias`/`adicionarCategoria` recebem `tipo` como parâmetro (default `"tarefa"`, pra não quebrar quem já chamava sem esse argumento) e o cache é uma entrada por tipo, não um cache único global. Nomes podem se repetir entre tipos (ex: "Outros" existe tanto pra tarefa quanto pra gasto) — a checagem de duplicidade em `adicionarCategoria` é por `(nome, tipo)`, nunca só por `nome`.
 
@@ -93,9 +95,9 @@ REGRA DE QUALIDADE: não polua a memória. Registre só o que ajuda uma sessão 
 
 ## Regras para agentes (Claude Code)
 
-- **Nunca tocar em `.env` ou credenciais** — variáveis de ambiente ficam no Railway/Vercel, nunca no repositório.
+- **Nunca tocar em `.env` ou credenciais** — variáveis de ambiente ficam no Render/Vercel, nunca no repositório.
 - **Commit pequeno por etapa** — uma funcionalidade ou refatoração por commit, mensagem clara no imperativo.
-- **Rodar `npm test` antes de cada commit** — os 34 testes do backend devem passar antes de qualquer mudança ir para o repo. Se um teste quebrar, investigar a causa antes de prosseguir.
+- **Rodar `npm test` antes de cada commit** — os 82 testes do backend devem passar antes de qualquer mudança ir para o repo. Se um teste quebrar, investigar a causa antes de prosseguir.
 
 ## Convenções
 

@@ -1,0 +1,28 @@
+# Backend no Render (plano gratuito). As variáveis com sync: false são
+# preenchidas no painel ao criar o serviço; nenhum valor fica no repositório.
+services:
+  - type: web
+    name: jarvis
+    runtime: node
+    plan: free
+    region: virginia
+    buildCommand: npm install --omit=dev
+    startCommand: node index.js
+    healthCheckPath: /
+    envVars:
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_ADMIN_KEY
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
+      - key: ONESIGNAL_APP_ID
+        sync: false
+      - key: ONESIGNAL_REST_API_KEY
+        sync: false
+      - key: JARVIS_WEB_URL
+        sync: false
