@@ -6,6 +6,7 @@ import { HeaderProvider } from "./contexts/HeaderContext";
 import { AuthProvider } from "./contexts/AuthContext";
 import { useAuth } from "./contexts/useAuth";
 import Login from "./pages/Login";
+import logo from "./assets/logo-transparent.png";
 import Chat from "./pages/Chat";
 import Tarefas from "./pages/Tarefas";
 import Gastos from "./pages/Gastos";
@@ -33,7 +34,7 @@ function Portao() {
   if (carregando) {
     return (
       <div className="min-h-dvh flex items-center justify-center bg-cinza-950">
-        <div className="text-4xl animate-pulse">🤖</div>
+        <img src={logo} alt="Carregando" className="w-24 h-24 object-contain animate-pulse" />
       </div>
     );
   }
