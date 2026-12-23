@@ -1,17 +1,18 @@
 import { useRef } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../contexts/useAuth";
+import IconeMenu from "./IconeMenu";
 import logo from "../assets/logo-transparent.png";
 import logoEstoque from "../assets/logo-polpa-santa-helena.png";
 
 const links = [
-  { to: "/", icon: "💬", label: "Chat" },
-  { to: "/tarefas", icon: "✅", label: "Tarefas" },
-  { to: "/gastos", icon: "💰", label: "Lançamentos" },
-  { to: "/financeiro", icon: "📊", label: "Financeiro" },
+  { to: "/", icon: "chat", label: "Chat" },
+  { to: "/tarefas", icon: "tarefas", label: "Tarefas" },
+  { to: "/gastos", icon: "lancamentos", label: "Lançamentos" },
+  { to: "/financeiro", icon: "financeiro", label: "Financeiro" },
   { to: "/estoque", img: logoEstoque, label: "Polpa SH" },
-  { to: "/faculdade", icon: "🎓", label: "Faculdade" },
-  { to: "/configuracoes", icon: "⚙️", label: "Configurações" },
+  { to: "/faculdade", icon: "faculdade", label: "Faculdade" },
+  { to: "/configuracoes", icon: "configuracoes", label: "Configurações" },
 ];
 
 const SWIPE_THRESHOLD = 60;
@@ -34,7 +35,7 @@ function NavLinks({ onNavigate, big }) {
           {img ? (
             <img src={img} alt="" className={`rounded-full shrink-0 object-cover ${big ? "w-6 h-6" : "w-5 h-5"}`} />
           ) : (
-            <span className={big ? "text-lg" : "text-base"}>{icon}</span>
+            <IconeMenu nome={icon} className={big ? "w-6 h-6" : "w-5 h-5"} />
           )}
           <span>{label}</span>
         </Link>
@@ -56,7 +57,7 @@ function BotaoSair({ big }) {
       <button onClick={sair}
         className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-cinza-200
           hover:bg-cinza-850 hover:text-cinza-300 transition-all duration-150 ${big ? "text-base" : "text-sm"}`}>
-        <span className={big ? "text-lg" : "text-base"}>🚪</span>
+        <IconeMenu nome="sair" className={big ? "w-6 h-6" : "w-5 h-5"} />
         <span>Sair</span>
       </button>
     </div>
