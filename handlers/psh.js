@@ -18,6 +18,8 @@
 const { supabase } = require("../services/supabase");
 const { extrairComandoPSHIA } = require("../services/openai");
 const { salvarEstado } = require("../services/pending-states");
+const { encontrarProduto, descreverNaoEncontrado } = require("../utils/produtos");
+const { CONFIG } = require("../config");
 
 // Gate rápido: só chama a IA se a mensagem tiver cara de negócio. Palavras
 // de dinheiro/venda sozinhas não bastam (senão engoliria gasto pessoal),
@@ -41,16 +43,25 @@ const fmtMoeda = v => {
 };
 const fmtQtd = (v, u) => `${Number(v || 0).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} ${u || ""}`.trim();
 
-function normalizar(s) {
-  return String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").trim();
+// O servidor roda em UTC: sem o fuso, depois das 20h já seria "amanhã".
+const hojeISO = () => new Date().toLocaleDateString("sv-SE", { timeZone: CONFIG.TIMEZONE });
+
+function separarItens(itensCmd, produtos) {
+  const itens = [];
+  const naoEncontrados = [];
+  for (const item of itensCmd) {
+    const { produto, opcoes } = encontrarProduto(item.produto, produtos);
+    if (produto) itens.push({ produto, quantidade: Number(item.quantidade) });
+    else naoEncontrados.push(descreverNaoEncontrado(item.produto, opcoes));
+  }
+  return { itens, naoEncontrados };
 }
 
-function acharProduto(nome, produtos) {
-  const n = normalizar(nome);
-  return produtos.find(p => normalizar(p.nome) === n)
-    || produtos.find(p => normalizar(p.nome).includes(n))
-    || produtos.find(p => n.includes(normalizar(p.nome)))
-    || null;
+// Movimentação e saldo são gravados juntos no banco (migrations/013), que
+// devolve o saldo já atualizado. Nunca calcular o saldo aqui e gravar por cima.
+async function gravarMovimentacoes(itens) {
+  const { data, error } = await supabase.rpc("psh_registrar_movimentacoes", { p_itens: itens });
+  return { error, porId: Object.fromEntries((data || []).map(p => [p.id, p])) };
 }
 
 // ── Detecção ──────────────────────────────────────────────────────
@@ -95,63 +106,35 @@ async function processarComandoPSH({ cmd, produtos }, remoteJid, texto) {
 // ── Transferência câmara → freezer ────────────────────────────────
 // Grava direto, sem confirmação, no mesmo espírito da contagem por texto
 // (handlers/estoque.js): não movimenta dinheiro, só realoca entre os dois
-// locais. Diferente da venda, a câmara NÃO pode ficar negativa — não faz
-// sentido tirar de onde não entrou; o pedido tem que ser registrado como
-// entrada primeiro.
+// locais. A câmara pode ficar negativa: sinaliza que falta lançar a entrada.
 async function registrarTransferencia(cmd, produtos) {
-  const itens = [];
-  const naoEncontrados = [];
-
-  for (const item of cmd.itens) {
-    const p = acharProduto(item.produto, produtos);
-    if (!p) { naoEncontrados.push(item.produto); continue; }
-    itens.push({
-      produto: p,
-      quantidade: Number(item.quantidade),
-      camara: Number(p.estoque_atual_camara),
-      freezer: Number(p.estoque_atual),
-    });
-  }
+  const { itens, naoEncontrados } = separarItens(cmd.itens, produtos);
 
   if (itens.length === 0) {
     return { texto: `⚠️ Não encontrei no estoque: _${naoEncontrados.join(", ")}_` };
   }
 
-  const agora = new Date().toISOString();
-  const { error } = await supabase.from("estoque_movimentacoes").insert(
-    itens.map(i => ({
-      produto_id: i.produto.id,
-      tipo: "transferencia",
-      quantidade: i.quantidade,
-      local: "freezer",
-      criado_em: agora,
-    }))
-  );
-  if (error) return { texto: `❌ Erro ao registrar a transferência: ${error.message}` };
-
-  await Promise.all(itens.map(i =>
-    supabase.from("estoque_produtos")
-      .update({
-        estoque_atual: i.freezer + i.quantidade,
-        estoque_atual_camara: i.camara - i.quantidade,
-      })
-      .eq("id", i.produto.id)
-  ));
+  const { error, porId } = await gravarMovimentacoes(itens.map(i => ({
+    produto_id: i.produto.id, tipo: "transferencia", quantidade: i.quantidade, local: "freezer",
+  })));
+  if (error) return { texto: `❌ Erro ao registrar a transferência, nada foi alterado: ${error.message}` };
 
   const linhas = [`🔄 *Transferência registrada!*`, ""];
   for (const i of itens) {
     const u = i.produto.unidade;
-    const novoFreezer = i.freezer + i.quantidade;
-    const novaCamara = i.camara - i.quantidade;
+    const novoFreezer = Number(porId[i.produto.id].estoque_atual);
+    const novaCamara = Number(porId[i.produto.id].estoque_atual_camara);
+    const freezer = novoFreezer - i.quantidade;
+    const camara = novaCamara + i.quantidade;
     linhas.push(`• *${i.produto.nome}* — ${fmtQtd(i.quantidade, u)}`);
     // Câmara negativa é lançamento anterior à contagem/entrada, não erro — mas
     // o aviso lembra que falta registrar o pedido que a abasteceu.
     const faltaEntrada = novaCamara < 0 ? "  ⚠️ falta lançar a entrada" : "";
-    linhas.push(`   ❄️ ${fmtQtd(i.camara, u)} → ${fmtQtd(novaCamara, u)}${faltaEntrada}`);
+    linhas.push(`   ❄️ ${fmtQtd(camara, u)} → ${fmtQtd(novaCamara, u)}${faltaEntrada}`);
     // Saldo que estava negativo e voltou ao positivo: a venda adiantada
     // finalmente "fechou", vale sinalizar.
-    const fechou = i.freezer < 0 && novoFreezer >= 0 ? "  ✅ saldo regularizado" : "";
-    linhas.push(`   🧊 ${fmtQtd(i.freezer, u)} → ${fmtQtd(novoFreezer, u)}${fechou}`);
+    const fechou = freezer < 0 && novoFreezer >= 0 ? "  ✅ saldo regularizado" : "";
+    linhas.push(`   🧊 ${fmtQtd(freezer, u)} → ${fmtQtd(novoFreezer, u)}${fechou}`);
   }
   if (naoEncontrados.length > 0) linhas.push(`\n⚠️ Não encontrados: _${naoEncontrados.join(", ")}_`);
   return { texto: linhas.join("\n") };
@@ -159,18 +142,13 @@ async function registrarTransferencia(cmd, produtos) {
 
 // ── Venda (pede confirmação) ──────────────────────────────────────
 async function prepararVenda(cmd, produtos, remoteJid) {
-  const itens = [];
-  const naoEncontrados = [];
-
-  for (const item of cmd.itens) {
-    const p = acharProduto(item.produto, produtos);
-    if (!p) { naoEncontrados.push(item.produto); continue; }
-    itens.push({
-      produto_id: p.id, nome: p.nome, unidade: p.unidade,
-      quantidade: Number(item.quantidade), preco: p.preco,
-      estoque_atual: Number(p.estoque_atual),
-    });
-  }
+  const separados = separarItens(cmd.itens, produtos);
+  const { naoEncontrados } = separados;
+  const itens = separados.itens.map(({ produto: p, quantidade }) => ({
+    produto_id: p.id, nome: p.nome, unidade: p.unidade,
+    quantidade, preco: p.preco,
+    estoque_atual: Number(p.estoque_atual),
+  }));
 
   if (itens.length === 0) {
     return { texto: `⚠️ Não encontrei no estoque: _${naoEncontrados.join(", ")}_` };
@@ -192,6 +170,7 @@ async function prepararVenda(cmd, produtos, remoteJid) {
   if (semSaldo.length > 0) {
     linhas.push(`\n⚠️ Estoque do freezer insuficiente: ${semSaldo.map(i => `${i.nome} (tem ${fmtQtd(i.estoque_atual, i.unidade)})`).join(", ")}`);
   }
+  if (naoEncontrados.length > 0) linhas.push(`\n⚠️ Ficaram de fora: _${naoEncontrados.join(", ")}_`);
   linhas.push("\nConfirma? (sim/não)");
 
   return {
@@ -206,33 +185,16 @@ async function prepararVenda(cmd, produtos, remoteJid) {
 // insert de receita aqui.
 async function confirmarVendaPSH(estado) {
   const { itens, cliente } = estado;
-  const agora = new Date().toISOString();
-
-  const { error } = await supabase.from("estoque_movimentacoes").insert(
-    itens.map(i => ({
-      produto_id: i.produto_id,
-      tipo: "venda",
-      quantidade: i.quantidade,
-      local: "freezer",
-      pessoa: cliente || null,
-      criado_em: agora,
-    }))
-  );
-  if (error) return `❌ Erro ao registrar a venda: ${error.message}`;
-
-  // Sem piso em zero: vender antes de registrar a transferência da câmara
-  // é rotina, e o saldo negativo é o que sinaliza que a transferência ainda
-  // falta. Truncar em 0 apagaria essa informação.
-  await Promise.all(itens.map(i =>
-    supabase.from("estoque_produtos")
-      .update({ estoque_atual: i.estoque_atual - i.quantidade })
-      .eq("id", i.produto_id)
-  ));
+  const { error, porId } = await gravarMovimentacoes(itens.map(i => ({
+    produto_id: i.produto_id, tipo: "venda", quantidade: i.quantidade, local: "freezer", pessoa: cliente || null,
+  })));
+  if (error) return `❌ Erro ao registrar a venda, nada foi gravado: ${error.message}`;
 
   const total = itens.reduce((s, i) => s + i.quantidade * Number(i.preco || 0), 0);
   const linhas = [`✅ *Venda registrada!* ${fmtMoeda(total)}`, ""];
   for (const i of itens) {
-    const restante = i.estoque_atual - i.quantidade;
+    // Saldo devolvido pelo banco: o guardado antes da confirmação pode estar velho.
+    const restante = Number(porId[i.produto_id].estoque_atual);
     const aviso = restante < 0 ? " ⚠️ _falta transferir da câmara_" : "";
     linhas.push(`• ${i.nome}: ${fmtQtd(i.quantidade, i.unidade)} → restam ${fmtQtd(restante, i.unidade)}${aviso}`);
   }
@@ -247,7 +209,7 @@ async function lancarDespesa(cmd) {
     valor: Number(cmd.valor),
     descricao: cmd.descricao || cmd.categoria || "Despesa",
     categoria: cmd.categoria || "Outros",
-    data: new Date().toLocaleDateString("sv-SE"),
+    data: hojeISO(),
   });
   if (error) return { texto: `❌ Erro ao lançar a despesa: ${error.message}` };
 
@@ -256,8 +218,8 @@ async function lancarDespesa(cmd) {
 
 // ── Preço de compra/venda ─────────────────────────────────────────
 async function atualizarPreco(cmd, produtos) {
-  const p = acharProduto(cmd.produto, produtos);
-  if (!p) return { texto: `⚠️ Não encontrei o produto "${cmd.produto}" no estoque.` };
+  const { produto: p, opcoes } = encontrarProduto(cmd.produto, produtos);
+  if (!p) return { texto: `⚠️ Não encontrei no estoque: ${descreverNaoEncontrado(cmd.produto, opcoes)}` };
 
   const campo = cmd.campo === "compra" ? "preco_compra" : "preco";
   const anterior = p[campo];
@@ -286,8 +248,8 @@ async function atualizarPreco(cmd, produtos) {
 async function responderConsulta(cmd, produtos) {
   // Margem de um produto é cadastro puro, não depende de lançamento.
   if (cmd.escopo === "produto" && cmd.produto) {
-    const p = acharProduto(cmd.produto, produtos);
-    if (!p) return { texto: `⚠️ Não encontrei o produto "${cmd.produto}".` };
+    const { produto: p, opcoes } = encontrarProduto(cmd.produto, produtos);
+    if (!p) return { texto: `⚠️ Não encontrei no estoque: ${descreverNaoEncontrado(cmd.produto, opcoes)}` };
 
     const linhas = [`📊 *${p.nome}*`, ""];
     linhas.push(`Compra: ${p.preco_compra != null ? fmtMoeda(p.preco_compra) : "não cadastrado"}/${p.unidade}`);
@@ -314,16 +276,22 @@ async function responderConsulta(cmd, produtos) {
   // Resultado do período. Mesma apuração da aba Financeiro: o custo que
   // entra no lucro é o do que foi VENDIDO (CMV), não o das compras do mês
   // — senão um mês de pedido grande apareceria como prejuízo.
-  const inicioMes = new Date().toLocaleDateString("sv-SE").slice(0, 8) + "01";
-  let query = supabase.from("psh_lancamentos").select("*");
-  if (cmd.periodo !== "tudo") query = query.gte("data", inicioMes);
-  const { data: lancs } = await query;
+  const inicioMes = hojeISO().slice(0, 8) + "01";
+  const PAGINA = 1000; // máximo de linhas que a API devolve por vez
+  const lancs = [];
+  for (let inicio = 0; ; inicio += PAGINA) {
+    let query = supabase.from("psh_lancamentos").select("*");
+    if (cmd.periodo !== "tudo") query = query.gte("data", inicioMes);
+    const { data, error } = await query.order("id").range(inicio, inicio + PAGINA - 1);
+    if (error) return { texto: `❌ Erro ao consultar o financeiro: ${error.message}` };
+    lancs.push(...data);
+    if (data.length < PAGINA) break;
+  }
 
-  if (!lancs || lancs.length === 0) {
+  if (lancs.length === 0) {
     return { texto: "📊 Nenhum lançamento no período ainda." };
   }
 
-  const porId = Object.fromEntries(produtos.map(p => [p.id, p]));
   const vendas = lancs.filter(l => l.tipo === "venda");
   const receita = vendas.reduce((s, l) => s + Number(l.valor || 0), 0);
   const totalCompras = lancs.filter(l => l.tipo === "compra").reduce((s, l) => s + Number(l.valor || 0), 0);
@@ -332,9 +300,8 @@ async function responderConsulta(cmd, produtos) {
   let cmv = 0;
   let semCusto = 0;
   for (const l of vendas) {
-    const p = porId[l.produto_id];
-    if (!p || p.preco_compra == null) { semCusto++; continue; }
-    cmv += Number(l.quantidade || 0) * Number(p.preco_compra);
+    if (l.custo_unitario == null) { semCusto++; continue; }
+    cmv += Number(l.quantidade || 0) * Number(l.custo_unitario);
   }
 
   const lucro = receita - cmv - despesas;

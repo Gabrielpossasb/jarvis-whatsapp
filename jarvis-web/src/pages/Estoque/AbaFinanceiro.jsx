@@ -10,12 +10,12 @@ const TIPOS = ["venda", "compra", "despesa"];
 /**
  * Apura o mês. A distinção que importa: comprar 200kg de polpa não é
  * prejuízo, é estoque — então o LUCRO usa o custo só do que foi vendido
- * (CMV = quantidade vendida × preço de compra do produto), enquanto o
+ * (CMV = quantidade vendida × custo na data da venda), enquanto o
  * CAIXA mostra o que de fato entrou e saiu da conta no período. Um mês de
  * pedido grande costuma ter lucro positivo e caixa negativo; os dois
  * números juntos contam a história certa.
  */
-function apurar(lancamentos, produtosPorId) {
+function apurar(lancamentos) {
   const vendas = lancamentos.filter(l => l.tipo === "venda");
   const compras = lancamentos.filter(l => l.tipo === "compra");
   const despesas = lancamentos.filter(l => l.tipo === "despesa");
@@ -24,15 +24,15 @@ function apurar(lancamentos, produtosPorId) {
   const totalCompras = compras.reduce((s, l) => s + Number(l.valor || 0), 0);
   const totalDespesas = despesas.reduce((s, l) => s + Number(l.valor || 0), 0);
 
-  // Custo da mercadoria vendida: preço de compra vigente do produto. Se o
-  // produto ainda não tem preço de compra cadastrado, entra como 0 e o
-  // contador `vendasSemCusto` avisa que o lucro está superestimado.
+  // O custo vem gravado na própria venda (migrations/013), não do cadastro:
+  // mudar o preço ou remover o produto não pode alterar o lucro de um mês que
+  // já passou. Sem preço de compra cadastrado entra como 0 e o contador
+  // `vendasSemCusto` avisa que o lucro está superestimado.
   let cmv = 0;
   let vendasSemCusto = 0;
   for (const l of vendas) {
-    const p = produtosPorId[l.produto_id];
-    if (!p || p.preco_compra == null) { vendasSemCusto++; continue; }
-    cmv += Number(l.quantidade || 0) * Number(p.preco_compra);
+    if (l.custo_unitario == null) { vendasSemCusto++; continue; }
+    cmv += Number(l.quantidade || 0) * Number(l.custo_unitario);
   }
 
   const lucro = receita - cmv - totalDespesas;
@@ -62,17 +62,13 @@ function Card({ label, valor, cor, sub }) {
  * operacionais e permite corrigir o valor de qualquer lançamento quando o
  * preço do dia diferiu do cadastrado.
  *
- * @param {object[]} lancamentos
- * @param {object[]} produtos
+ * @param {object[]} lancamentos - com `produto` embutido (existe mesmo se ele foi removido)
  * @param {() => void} onNovaDespesa
  * @param {(lancamento: object) => void} onEditar
  */
-export default function AbaFinanceiro({ lancamentos, produtos, onNovaDespesa, onEditar }) {
+export default function AbaFinanceiro({ lancamentos, onNovaDespesa, onEditar }) {
   const [mesSel, setMesSel] = useState(null); // null = mês mais recente
   const [tiposAtivos, setTiposAtivos] = useState(new Set());
-
-  const produtosPorId = useMemo(
-    () => Object.fromEntries(produtos.map(p => [p.id, p])), [produtos]);
 
   // Meses do mais recente pro mais antigo. As datas vêm como DATE do
   // Postgres ("2026-08-17"), então ordenar as chaves ISO já ordena o tempo.
@@ -86,7 +82,7 @@ export default function AbaFinanceiro({ lancamentos, produtos, onNovaDespesa, on
     () => lancamentos.filter(l => String(l.data).slice(0, 7) === mesAtivo),
     [lancamentos, mesAtivo]);
 
-  const a = apurar(doMes, produtosPorId);
+  const a = apurar(doMes);
 
   const visiveis = doMes
     .filter(l => tiposAtivos.size === 0 || tiposAtivos.has(l.tipo))
@@ -205,9 +201,7 @@ export default function AbaFinanceiro({ lancamentos, produtos, onNovaDespesa, on
                 </span>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-1.5 text-xs text-cinza-50 min-w-0">
-                    {l.produto_id && produtosPorId[l.produto_id] && (
-                      <IconeProduto p={produtosPorId[l.produto_id]} size={20} />
-                    )}
+                    {l.produto && <IconeProduto p={l.produto} size={20} />}
                     <span className="truncate">{l.descricao || l.categoria || "—"}</span>
                     {/* sem shrink-0: um nome de cliente longo empurrava o
                         valor pra fora da linha no celular */}
@@ -216,7 +210,7 @@ export default function AbaFinanceiro({ lancamentos, produtos, onNovaDespesa, on
                   <div className="text-[10px] text-cinza-350 mt-0.5 truncate">
                     {fmtDataCurta(l.data)}
                     {l.quantidade != null && (
-                      <span> · {Number(l.quantidade).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} {produtosPorId[l.produto_id]?.unidade || ""}</span>
+                      <span> · {Number(l.quantidade).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} {l.produto?.unidade || ""}</span>
                     )}
                     {l.categoria && l.tipo === "despesa" && <span> · {l.categoria}</span>}
                     {l.editado && <span className="text-roxo-400"> · editado</span>}

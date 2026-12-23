@@ -3,6 +3,7 @@
 // ─────────────────────────────────────────────
 
 const { supabase } = require("../services/supabase");
+const { encontrarProduto, lerQuantidade, descreverNaoEncontrado } = require("../utils/produtos");
 
 const LINHA_CONTAGEM = /^(.+?)\s*[—–-]+\s*([\d,\.]+)\s*(kg|un)?\s*$/i;
 
@@ -12,7 +13,7 @@ function parsearContagemEstoque(texto) {
   for (const linha of linhas) {
     const m = linha.match(LINHA_CONTAGEM);
     if (m) {
-      const qtd = parseFloat(m[2].replace(",", "."));
+      const qtd = lerQuantidade(m[2]);
       if (!isNaN(qtd) && qtd >= 0) {
         itens.push({ nome: m[1].trim(), quantidade: qtd, unidade: (m[3] || "").toLowerCase() || null });
       }
@@ -36,15 +37,10 @@ async function processarContagemEstoque(itens) {
   const atualizados = [];
   const naoEncontrados = [];
   const semAlteracao = [];
-  const agora = new Date().toISOString();
 
   for (const item of itens) {
-    const buscaNorm = normalizarNome(item.nome);
-    const produto = produtos.find(p => normalizarNome(p.nome) === buscaNorm)
-      || produtos.find(p => normalizarNome(p.nome).includes(buscaNorm))
-      || produtos.find(p => buscaNorm.includes(normalizarNome(p.nome)));
-
-    if (!produto) { naoEncontrados.push(item.nome); continue; }
+    const { produto, opcoes } = encontrarProduto(item.nome, produtos);
+    if (!produto) { naoEncontrados.push(descreverNaoEncontrado(item.nome, opcoes)); continue; }
 
     const novoValor = item.quantidade;
     const valorAtual = Number(produto.estoque_atual);
@@ -59,20 +55,12 @@ async function processarContagemEstoque(itens) {
     return linhas.join("\n");
   }
 
-  const movimentos = atualizados.map(({ produto, novoValor, valorAtual }) => ({
-    produto_id: produto.id,
-    tipo: "contagem",
-    quantidade: novoValor,
-    observacao: `era ${valorAtual.toLocaleString("pt-BR", { minimumFractionDigits: 1 })} → agora ${novoValor.toLocaleString("pt-BR", { minimumFractionDigits: 1 })} ${produto.unidade}`,
-    criado_em: agora,
-  }));
-
-  await supabase.from("estoque_movimentacoes").insert(movimentos);
-  await Promise.all(
-    atualizados.map(({ produto, novoValor }) =>
-      supabase.from("estoque_produtos").update({ estoque_atual: novoValor }).eq("id", produto.id)
-    )
-  );
+  const { error } = await supabase.rpc("psh_registrar_movimentacoes", {
+    p_itens: atualizados.map(({ produto, novoValor }) => ({
+      produto_id: produto.id, tipo: "contagem", quantidade: novoValor, local: "freezer",
+    })),
+  });
+  if (error) return `❌ Erro ao salvar a contagem, nada foi alterado: ${error.message}`;
 
   let msg = `📦 *Estoque atualizado! ${atualizados.length} produto(s):*\n`;
   for (const { produto, novoValor, valorAtual } of atualizados) {

@@ -244,7 +244,7 @@ export default function ModalContagem({ open, produtos, localInicial, onClose, o
                           <>
                             <div className="flex-1 min-w-0">
                               <div className="text-xs text-cinza-200 truncate">{item.nome}</div>
-                              <div className="text-[10px] text-red-400/70">produto não encontrado</div>
+                              <div className="text-[10px] text-red-400/70">{item.motivo}</div>
                             </div>
                             <span className="text-[10px] text-red-400/70 shrink-0">✗</span>
                           </>

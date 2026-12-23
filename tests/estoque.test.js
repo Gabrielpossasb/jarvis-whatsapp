@@ -1,7 +1,7 @@
 // Testes de processarContagemEstoque — atualização em massa do estoque.
 // Erro silencioso aqui pode sobrescrever quantidades erradas sem aviso.
 
-jest.mock("../services/supabase", () => ({ supabase: { from: jest.fn() } }));
+jest.mock("../services/supabase", () => ({ supabase: { from: jest.fn(), rpc: jest.fn() } }));
 jest.mock("../services/pending-states", () => ({ obterEstado: jest.fn(), salvarEstado: jest.fn(), deletarEstado: jest.fn() }));
 jest.mock("../services/evolution", () => ({ enviarMensagem: jest.fn(), baixarMidia: jest.fn() }));
 jest.mock("../services/openai", () => ({
@@ -26,26 +26,14 @@ jest.mock("../utils/coresFaculdade", () => ({ corParaDisciplina: jest.fn() }));
 const { supabase } = require("../services/supabase");
 const { processarContagemEstoque } = require("../handlers/estoque");
 
-// Mounts do builder Supabase para cada teste
-let mockInsert;
-let mockUpdate;
-let mockUpdateEq;
-let mockSelectEq;
-let mockSelect;
-
 function configurarMockSupabase(produtos) {
-  mockInsert = jest.fn().mockResolvedValue({ error: null });
-  mockUpdateEq = jest.fn().mockResolvedValue({ error: null });
-  mockUpdate = jest.fn().mockReturnValue({ eq: mockUpdateEq });
-  mockSelectEq = jest.fn().mockResolvedValue({ data: produtos, error: null });
-  mockSelect = jest.fn().mockReturnValue({ eq: mockSelectEq });
-
-  supabase.from.mockImplementation((tabela) => {
-    if (tabela === "estoque_produtos") return { select: mockSelect, update: mockUpdate };
-    if (tabela === "estoque_movimentacoes") return { insert: mockInsert };
-    return {};
+  supabase.rpc.mockResolvedValue({ data: [], error: null });
+  supabase.from.mockReturnValue({
+    select: jest.fn().mockReturnValue({ eq: jest.fn().mockResolvedValue({ data: produtos, error: null }) }),
   });
 }
+
+const itensGravados = () => supabase.rpc.mock.calls[0][1].p_itens;
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -61,14 +49,8 @@ describe("processarContagemEstoque", () => {
 
     expect(msg).toContain("Morango");
     expect(msg).toContain("1 produto");
-    // Deve ter inserido 1 movimentação
-    expect(mockInsert).toHaveBeenCalledTimes(1);
-    const movimentos = mockInsert.mock.calls[0][0];
-    expect(movimentos).toHaveLength(1);
-    expect(movimentos[0].produto_id).toBe("uuid-1");
-    expect(movimentos[0].quantidade).toBe(5);
-    // Deve ter atualizado o estoque_atual
-    expect(mockUpdate).toHaveBeenCalledWith({ estoque_atual: 5 });
+    expect(supabase.rpc).toHaveBeenCalledWith("psh_registrar_movimentacoes", expect.anything());
+    expect(itensGravados()).toEqual([{ produto_id: "uuid-1", tipo: "contagem", quantidade: 5, local: "freezer" }]);
   });
 
   test("informa produto não encontrado sem atualizar o banco", async () => {
@@ -79,8 +61,7 @@ describe("processarContagemEstoque", () => {
     const msg = await processarContagemEstoque(itens);
 
     expect(msg).toContain("ProdutoInexistente");
-    expect(mockInsert).not.toHaveBeenCalled();
-    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(supabase.rpc).not.toHaveBeenCalled();
   });
 
   test("não atualiza quando quantidade é igual ao estoque atual", async () => {
@@ -91,8 +72,7 @@ describe("processarContagemEstoque", () => {
     const msg = await processarContagemEstoque(itens);
 
     expect(msg).toContain("sem alterações");
-    expect(mockInsert).not.toHaveBeenCalled();
-    expect(mockUpdate).not.toHaveBeenCalled();
+    expect(supabase.rpc).not.toHaveBeenCalled();
   });
 
   test("encontra produto via normalização de acentos", async () => {
@@ -104,7 +84,7 @@ describe("processarContagemEstoque", () => {
     const msg = await processarContagemEstoque(itens);
 
     expect(msg).toContain("Açaí");
-    expect(mockUpdate).toHaveBeenCalledWith({ estoque_atual: 4 });
+    expect(itensGravados()[0].quantidade).toBe(4);
   });
 
   test("retorna aviso quando nenhum produto está cadastrado", async () => {
@@ -114,6 +94,14 @@ describe("processarContagemEstoque", () => {
     const msg = await processarContagemEstoque(itens);
 
     expect(msg).toContain("Nenhum produto cadastrado");
-    expect(mockInsert).not.toHaveBeenCalled();
+    expect(supabase.rpc).not.toHaveBeenCalled();
+  });
+
+  test("avisa quando o banco recusa, sem dizer que atualizou", async () => {
+    configurarMockSupabase([{ id: "uuid-1", nome: "Morango", unidade: "kg", estoque_atual: 3 }]);
+    supabase.rpc.mockResolvedValue({ data: null, error: { message: "fora do ar" } });
+    const msg = await processarContagemEstoque([{ nome: "Morango", quantidade: 5 }]);
+    expect(msg).toMatch(/nada foi alterado/);
+    expect(msg).not.toMatch(/atualizado!/);
   });
 });

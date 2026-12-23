@@ -83,13 +83,26 @@ export default function Estoque() {
     if (data) setMovs(data);
   }
 
+  // Em páginas: a API devolve no máximo 1000 linhas por vez, e um limite fixo
+  // deixaria os meses antigos com lucro errado sem ninguém perceber.
   async function carregarLancamentos() {
-    const { data } = await supabase
-      .from("psh_lancamentos")
-      .select("*")
-      .order("data", { ascending: false })
-      .limit(500);
-    if (data) setLancamentos(data);
+    const PAGINA = 1000;
+    const todos = [];
+    for (let inicio = 0; ; inicio += PAGINA) {
+      const { data, error } = await supabase
+        .from("psh_lancamentos")
+        .select("*, produto:produto_id(nome, unidade, emoji, icone_url)")
+        .order("data", { ascending: false })
+        .order("id")
+        .range(inicio, inicio + PAGINA - 1);
+      if (error) {
+        showToast("Erro ao carregar o financeiro", false);
+        return;
+      }
+      todos.push(...data);
+      if (data.length < PAGINA) break;
+    }
+    setLancamentos(todos);
   }
 
   async function carregarCategoriasDespesa() {
@@ -110,6 +123,15 @@ export default function Estoque() {
       ]);
       setLoading(false);
     })();
+
+    // Voltou para o app: outro aparelho pode ter mexido no estoque.
+    const aoVoltar = () => {
+      if (document.visibilityState !== "visible") return;
+      carregarProdutos(); carregarMovs(); carregarLancamentos();
+    };
+    document.addEventListener("visibilitychange", aoVoltar);
+    return () => document.removeEventListener("visibilitychange", aoVoltar);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -198,95 +220,43 @@ export default function Estoque() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [produtosView, aba, local]);
 
-  // ── Movimentação individual (ModalMovimentacao) ──────────────────
-  // "transferencia" só existe no freezer: é o mesmo produto saindo da
-  // câmara fria e entrando no freezer, então mexe nas duas colunas numa
-  // única atualização em vez de duas movimentações separadas.
-  async function registrarMovimentacao(produto, { tipo, quantidade, pessoa, obs }) {
-    if (tipo === "transferencia") {
-      // Sem piso em zero, pelo mesmo motivo do freezer: transferência anterior
-      // à contagem da câmara deixa o saldo negativo, e é justamente isso que
-      // sinaliza que falta lançar a entrada do pedido.
-      const novoFreezer = Number(produto.estoque_atual) + quantidade;
-      const novoCamara = Number(produto.estoque_atual_camara) - quantidade;
-
-      const [{ error: e1 }, { error: e2 }] = await Promise.all([
-        supabase.from("estoque_movimentacoes").insert({
-          produto_id: produto.id,
-          tipo: "transferencia",
-          quantidade,
-          local: "freezer",
-          observacao: obs.trim() || null,
-        }),
-        supabase.from("estoque_produtos")
-          .update({ estoque_atual: novoFreezer, estoque_atual_camara: novoCamara })
-          .eq("id", produto.id),
-      ]);
-
-      if (e1 || e2) {
-        showToast("Erro ao registrar", false);
-        return false;
-      }
-
-      setProdutos(prev => prev.map(x => x.id === produto.id
-        ? { ...x, estoque_atual: novoFreezer, estoque_atual_camara: novoCamara }
-        : x));
-      setMovs(prev => [{
-        id: `tmp-${Date.now()}`,
-        produto_id: produto.id,
-        tipo: "transferencia",
-        quantidade,
-        local: "freezer",
-        observacao: obs.trim() || null,
-        criado_em: new Date().toISOString(),
-        produto: { nome: produto.nome, unidade: produto.unidade, emoji: produto.emoji, icone_url: produto.icone_url },
-      }, ...prev]);
-      showToast(`🔄 +${fmtQtd(quantidade, produto.unidade)} transferido da câmara`);
-      return true;
-    }
-
-    const campoAtual = local === "freezer" ? "estoque_atual" : "estoque_atual_camara";
-    const delta = tipo === "entrada" ? quantidade : -quantidade;
-    // Sem piso em zero de propósito: é comum lançar a venda antes de
-    // registrar a transferência da câmara, e o saldo negativo é o que
-    // mostra que a transferência ainda falta. Truncar em 0 apagaria essa
-    // informação e o estoque nunca fecharia depois.
-    const novoEstoque = Number(produto.estoque_atual) + delta;
-
-    const [{ error: e1 }, { error: e2 }] = await Promise.all([
-      supabase.from("estoque_movimentacoes").insert({
-        produto_id: produto.id,
-        tipo,
-        quantidade,
-        local,
-        pessoa: tipo === "consumo" ? (pessoa.trim() || null) : null,
-        observacao: obs.trim() || null,
-      }),
-      supabase.from("estoque_produtos").update({ [campoAtual]: novoEstoque }).eq("id", produto.id),
-    ]);
-
-    if (e1 || e2) {
-      showToast("Erro ao registrar", false);
+  // Única porta de escrita do estoque. O banco grava a movimentação e soma ou
+  // subtrai o saldo na mesma operação (migrations/013): mandar daqui o saldo já
+  // calculado apagaria o que outro aparelho tivesse lançado no meio-tempo.
+  // Saldo pode ficar negativo de propósito — é o que sinaliza que falta lançar
+  // a transferência ou a entrada.
+  async function gravarMovimentacoes(itens) {
+    const { data, error } = await supabase.rpc("psh_registrar_movimentacoes", { p_itens: itens });
+    if (error) {
+      showToast(error.code === "PGRST202"
+        ? "Falta rodar o script 013 no Supabase"
+        : "Erro ao registrar. Nada foi gravado.", false);
       return false;
     }
+    const porId = Object.fromEntries((data || []).map(p => [p.id, p]));
+    setProdutos(prev => prev.map(p => porId[p.id] || p));
+    carregarMovs();
+    // Venda e entrada viram lançamento financeiro pelo trigger do banco.
+    if (itens.some(i => i.tipo === "venda" || i.tipo === "entrada")) carregarLancamentos();
+    return true;
+  }
 
-    setProdutos(prev => prev.map(x => x.id === produto.id ? { ...x, [campoAtual]: novoEstoque } : x));
-    setMovs(prev => [{
-      id: `tmp-${Date.now()}`,
+  // ── Movimentação individual (ModalMovimentacao) ──────────────────
+  async function registrarMovimentacao(produto, { tipo, quantidade, pessoa, obs }) {
+    const ok = await gravarMovimentacoes([{
       produto_id: produto.id,
       tipo,
       quantidade,
       local,
-      pessoa: tipo === "consumo" ? (pessoa.trim() || null) : null,
-      observacao: obs.trim() || null,
-      criado_em: new Date().toISOString(),
-      produto: { nome: produto.nome, unidade: produto.unidade, emoji: produto.emoji, icone_url: produto.icone_url },
-    }, ...prev]);
-    showToast(tipo === "entrada"
-      ? `+${fmtQtd(quantidade, produto.unidade)} adicionado`
-      : `−${fmtQtd(quantidade, produto.unidade)} registrado`);
-    // Venda e entrada viram lançamento financeiro pelo trigger do banco.
-    if (tipo === "venda" || tipo === "entrada") carregarLancamentos();
+      pessoa: tipo === "consumo" ? pessoa : null,
+      observacao: obs,
+    }]);
+    if (!ok) return false;
+
+    const qtd = fmtQtd(quantidade, produto.unidade);
+    showToast(tipo === "transferencia" ? `🔄 +${qtd} transferido da câmara`
+      : tipo === "entrada" ? `+${qtd} adicionado`
+      : `−${qtd} registrado`);
     return true;
   }
 
@@ -333,107 +303,28 @@ export default function Estoque() {
   // página) — é assim que dá pra lançar uma entrada grande na câmara fria
   // sem precisar trocar a aba "Estoque" pra câmara fria antes.
   async function registrarGerenciar(tipo, itens, cliente, localAlvo) {
-    const produtosAlvo = produtosParaLocal(produtos, localAlvo);
-    const itensAtivos = produtosAlvo.filter(p => (itens[p.id] || 0) > 0);
+    const itensAtivos = produtos.filter(p => (itens[p.id] || 0) > 0);
     if (itensAtivos.length === 0) return false;
 
-    if (tipo === "transferencia") {
-      const agora = new Date().toISOString();
-      const insertsMovs = itensAtivos.map(p => ({
-        produto_id: p.id,
-        tipo: "transferencia",
-        quantidade: itens[p.id],
-        local: "freezer",
-        observacao: null,
-        criado_em: agora,
-      }));
-
-      const { error } = await supabase.from("estoque_movimentacoes").insert(insertsMovs);
-      if (error) {
-        showToast("Erro ao registrar", false);
-        return false;
-      }
-
-      await Promise.all(itensAtivos.map(p => {
-        const novoFreezer = Number(p.estoque_atual) + itens[p.id];
-        const novoCamara = Number(p.estoque_atual_camara) - itens[p.id];
-        return supabase.from("estoque_produtos")
-          .update({ estoque_atual: novoFreezer, estoque_atual_camara: novoCamara })
-          .eq("id", p.id);
-      }));
-
-      setProdutos(prev => prev.map(p => {
-        const qty = itens[p.id];
-        if (!qty) return p;
-        return {
-          ...p,
-          estoque_atual: Number(p.estoque_atual) + qty,
-          estoque_atual_camara: Number(p.estoque_atual_camara) - qty,
-        };
-      }));
-
-      setMovs(prev => [
-        ...insertsMovs.map((m, i) => ({
-          ...m,
-          id: `tmp-ger-${Date.now()}-${i}`,
-          produto: { nome: itensAtivos[i].nome, unidade: itensAtivos[i].unidade, emoji: itensAtivos[i].emoji, icone_url: itensAtivos[i].icone_url },
-        })),
-        ...prev,
-      ]);
-
-      showToast(`🔄 ${itensAtivos.length} sabor(es) transferido(s) da câmara`);
-      return true;
-    }
-
-    const campoAtual = localAlvo === "freezer" ? "estoque_atual" : "estoque_atual_camara";
-    const agora = new Date().toISOString();
-    const sinal = tipo === "entrada" ? 1 : -1;
-
-    const insertsMovs = itensAtivos.map(p => ({
+    const ok = await gravarMovimentacoes(itensAtivos.map(p => ({
       produto_id: p.id,
       tipo,
       quantidade: itens[p.id],
       local: localAlvo,
-      pessoa: tipo === "venda" ? (cliente.trim() || null) : null,
-      observacao: null,
-      criado_em: agora,
-    }));
+      pessoa: tipo === "venda" ? cliente : null,
+    })));
+    if (!ok) return false;
 
-    const { error } = await supabase.from("estoque_movimentacoes").insert(insertsMovs);
-    if (error) {
-      showToast("Erro ao registrar", false);
-      return false;
+    if (tipo === "transferencia") {
+      showToast(`🔄 ${itensAtivos.length} sabor(es) transferido(s) da câmara`);
+      return true;
     }
-
-    // Sem piso em zero — mesmo motivo do registrarMovimentacao: venda
-    // lançada antes da transferência deve deixar o saldo negativo.
-    await Promise.all(itensAtivos.map(p => {
-      const novoEstoque = Number(p.estoque_atual) + sinal * itens[p.id];
-      return supabase.from("estoque_produtos").update({ [campoAtual]: novoEstoque }).eq("id", p.id);
-    }));
-
-    setProdutos(prev => prev.map(p => {
-      const qty = itens[p.id];
-      if (!qty) return p;
-      return { ...p, [campoAtual]: Number(p[campoAtual]) + sinal * qty };
-    }));
-
-    setMovs(prev => [
-      ...insertsMovs.map((m, i) => ({
-        ...m,
-        id: `tmp-ger-${Date.now()}-${i}`,
-        produto: { nome: itensAtivos[i].nome, unidade: itensAtivos[i].unidade, emoji: itensAtivos[i].emoji, icone_url: itensAtivos[i].icone_url },
-      })),
-      ...prev,
-    ]);
 
     const totalR = tipo === "venda"
       ? itensAtivos.reduce((s, p) => s + (itens[p.id] * (p.preco || 0)), 0)
       : 0;
     const acao = tipo === "venda" ? "vendido(s)" : "recebido(s)";
     showToast(`${itensAtivos.length} produto(s) ${acao}${totalR > 0 ? ` · R$ ${totalR.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}` : ""}`);
-    // Venda e entrada viram lançamento financeiro pelo trigger do banco.
-    carregarLancamentos();
     return true;
   }
 
@@ -442,45 +333,13 @@ export default function Estoque() {
   // aqui com a mesma forma { produto, novoVal }[], já filtrada só pelo
   // que de fato mudou.
   async function salvarContagem(alterados, localAlvo) {
-    const campoAtual = localAlvo === "freezer" ? "estoque_atual" : "estoque_atual_camara";
-    const agora = new Date().toISOString();
-    const insertsMovs = alterados.map(({ produto, novoVal }) => ({
+    const ok = await gravarMovimentacoes(alterados.map(({ produto, novoVal }) => ({
       produto_id: produto.id,
       tipo: "contagem",
       quantidade: novoVal,
       local: localAlvo,
-      observacao: `era ${fmtQtd(produto.estoque_atual, produto.unidade)} → agora ${fmtQtd(novoVal, produto.unidade)}`,
-      criado_em: agora,
-    }));
-
-    const { error } = await supabase.from("estoque_movimentacoes").insert(insertsMovs);
-    if (error) {
-      showToast("Erro ao salvar contagem", false);
-      return;
-    }
-
-    await Promise.all(alterados.map(({ produto, novoVal }) =>
-      supabase.from("estoque_produtos").update({ [campoAtual]: novoVal }).eq("id", produto.id)
-    ));
-
-    setProdutos(prev => prev.map(p => {
-      const hit = alterados.find(a => a.produto.id === p.id);
-      return hit ? { ...p, [campoAtual]: hit.novoVal } : p;
-    }));
-
-    setMovs(prev => [
-      ...insertsMovs.map((m, i) => ({
-        ...m,
-        id: `tmp-cont-${Date.now()}-${i}`,
-        produto: {
-          nome: alterados[i].produto.nome,
-          unidade: alterados[i].produto.unidade,
-          emoji: alterados[i].produto.emoji,
-          icone_url: alterados[i].produto.icone_url,
-        },
-      })),
-      ...prev,
-    ]);
+    })));
+    if (!ok) return;
 
     showToast(`${alterados.length} produto${alterados.length > 1 ? "s" : ""} atualizado${alterados.length > 1 ? "s" : ""}`);
   }
@@ -489,8 +348,8 @@ export default function Estoque() {
   // Vendas e compras não são criadas aqui: um trigger no banco gera o
   // lançamento a partir da movimentação de estoque (ver
   // migrations/010_psh_financeiro.sql). Por isso todo caminho que grava
-  // movimentação chama carregarLancamentos() em vez de montar a linha
-  // otimisticamente — só o banco sabe o valor final.
+  // movimentação passa por gravarMovimentacoes(), que recarrega os
+  // lançamentos em vez de montar a linha otimisticamente — só o banco sabe o valor final.
   async function salvarLancamento(dados) {
     if (modalLancamento?.lancamento) {
       const l = modalLancamento.lancamento;
@@ -512,7 +371,7 @@ export default function Estoque() {
     const { data, error } = await supabase
       .from("psh_lancamentos")
       .insert({ ...dados, tipo: "despesa" })
-      .select()
+      .select("*, produto:produto_id(nome, unidade, emoji, icone_url)")
       .single();
     if (error) {
       showToast("Erro ao lançar despesa", false);
@@ -572,7 +431,6 @@ export default function Estoque() {
       ) : aba === "financeiro" ? (
         <AbaFinanceiro
           lancamentos={lancamentos}
-          produtos={produtos}
           onNovaDespesa={() => setModalLancamento({ lancamento: null })}
           onEditar={l => setModalLancamento({ lancamento: l })}
         />
