@@ -2,7 +2,7 @@
 //  utils/date.js — Funções de data e hora
 // ─────────────────────────────────────────────
 
-const { CONFIG, MESES_CURTOS } = require("../config");
+const { CONFIG, MESES, MESES_CURTOS } = require("../config");
 
 // Retorna o momento atual no fuso de Campo Grande (GMT-4)
 function agora() {
@@ -55,4 +55,18 @@ function resolverData(texto, ref) {
     .sort((a, b) => Math.abs(a - base) - Math.abs(b - base))[0];
 }
 
-module.exports = { resolverData, agora, formatarData, formatarHora, amanha, proximoDiaSemana };
+// Mês por extenso de uma data "DD/mmm", ou null se não der para ler.
+function mesDaData(texto) {
+  const d = resolverData(texto);
+  return d ? MESES[d.getMonth()] : null;
+}
+
+// Ano de um lançamento que só tem o nome do mês. Mesma regra do trigger em
+// migrations/014_gastos_ano.sql: até 2 meses à frente é futuro, o resto é passado.
+function anoDoMes(mes, ref) {
+  const hoje = ref || agora();
+  const dif = MESES.indexOf(mes) - hoje.getMonth();
+  return hoje.getFullYear() + (dif > 2 ? -1 : dif <= -10 ? 1 : 0);
+}
+
+module.exports = { mesDaData, anoDoMes, resolverData, agora, formatarData, formatarHora, amanha, proximoDiaSemana };

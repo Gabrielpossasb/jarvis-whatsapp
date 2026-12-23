@@ -4,7 +4,7 @@
 
 const { supabase } = require("./supabase");
 const { MESES, DIAS_SEMANA } = require("../config");
-const { agora, formatarData, resolverData } = require("../utils/date");
+const { agora, formatarData, mesDaData, resolverData } = require("../utils/date");
 
 // Cache de tarefas
 let _tarefasCache = null;
@@ -33,7 +33,8 @@ async function inicializarTabelaTarefas() {
 //  GASTOS
 // ════════════════════════════════════════════
 async function adicionarGasto(data, descricao, valor, meioPagamento, categoria, tipo, natureza = "gasto") {
-  const mes = MESES[agora().getMonth()];
+  // Mês da compra, não o de hoje: "gastei 50 ontem" no dia 1º é do mês anterior.
+  const mes = mesDaData(data) || MESES[agora().getMonth()];
   const { error } = await supabase.from("gastos").insert([{
     data,
     descricao,

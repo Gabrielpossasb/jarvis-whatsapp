@@ -28,7 +28,7 @@ const { verificarDuplicatasExtrato } = require("../handlers/webhook");
 // Helper: configura o mock do supabase para retornar gastos existentes
 function mockGastosExistentes(gastos) {
   supabase.from.mockReturnValue({
-    select: jest.fn().mockResolvedValue({ data: gastos, error: null }),
+    select: jest.fn().mockReturnValue({ in: jest.fn().mockResolvedValue({ data: gastos, error: null }) }),
   });
 }
 

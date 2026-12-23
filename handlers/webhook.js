@@ -19,7 +19,7 @@ const {
   concluirTarefa, concluirTarefaDoDia, excluirTarefa,
   alterarCategoriaTarefa, alterarTarefa,
 } = require("../services/tarefas");
-const { formatarData, formatarHora, agora, amanha } = require("../utils/date");
+const { formatarData, formatarHora, agora, amanha, anoDoMes, mesDaData } = require("../utils/date");
 
 // Serializa intervalo_dias no campo recorrente para evitar mudança de schema
 function resolverRecorrente(dados) {
@@ -40,12 +40,16 @@ async function encontrarTarefa(descBusca) {
 }
 // ── Verifica duplicatas no extrato ────────────────────────────────
 async function verificarDuplicatasExtrato(transacoes) {
-  const { data: gastosExistentes } = await supabase.from("gastos").select("descricao, valor, data, mes");
+  // Só os meses do extrato: a API devolve no máximo 1000 linhas, e com o banco
+  // inteiro as duplicatas mais novas passariam sem ser vistas.
+  const meses = [...new Set(transacoes.map(t => t.mes).filter(Boolean))];
+  const { data: gastosExistentes, error } = await supabase.from("gastos").select("*").in("mes", meses);
+  if (error) throw error;
   const novas = [];
   const duplicatas = [];
   for (const t of transacoes) {
     const isDuplicata = (gastosExistentes || []).some(g => {
-      if (g.mes !== t.mes) return false;
+      if (g.mes !== t.mes || (g.ano && g.ano !== anoDoMes(t.mes))) return false;
       const mesmoValor = Math.abs(Number(g.valor) - Number(t.valor)) < 0.01;
       const descA = g.descricao?.toLowerCase().trim() || "";
       const descB = t.descricao?.toLowerCase().trim() || "";
@@ -65,7 +69,7 @@ async function adicionarLoteGastos(transacoes) {
   const registros = transacoes.map(t => ({
     data: t.data, descricao: t.descricao, valor: t.valor,
     meio_pagamento: t.meio_pagamento, categoria: t.categoria,
-    tipo: t.tipo, mes: t.mes || mes,
+    tipo: t.tipo, mes: t.mes || mesDaData(t.data) || mes,
     natureza: t.natureza || "gasto",
   }));
   const { error } = await supabase.from("gastos").insert(registros);
