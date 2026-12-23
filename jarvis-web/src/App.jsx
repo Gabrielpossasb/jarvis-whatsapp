@@ -31,17 +31,44 @@ export default function App() {
 function Portao() {
   const { sessao, carregando } = useAuth();
 
-  if (carregando) {
-    return (
-      <div className="min-h-dvh flex items-center justify-center bg-cinza-950">
-        <img src={logo} alt="Carregando" className="w-24 h-24 object-contain animate-pulse" />
-      </div>
-    );
-  }
+  if (carregando) return <Abertura />;
 
   if (!sessao) return <Login />;
 
   return <AppLogado />;
+}
+
+// Demorou: quase sempre é falta de internet para renovar o login guardado.
+function Abertura() {
+  const [demorou, setDemorou] = useState(false);
+
+  useEffect(() => {
+    const relogio = setTimeout(() => setDemorou(true), 5000);
+    const recarregar = () => window.location.reload();
+    window.addEventListener("online", recarregar);
+    return () => {
+      clearTimeout(relogio);
+      window.removeEventListener("online", recarregar);
+    };
+  }, []);
+
+  return (
+    <div className="h-dvh flex flex-col items-center justify-center gap-5 bg-cinza-950 px-6 text-center"
+      style={{ fontFamily: "'DM Sans', system-ui, sans-serif" }}>
+      <img src={logo} alt="Carregando" className="w-24 h-24 object-contain animate-pulse" />
+      {demorou && (
+        <>
+          <p className="text-sm text-cinza-200 max-w-xs">
+            Não consegui conectar. Verifique a internet. Seu login continua guardado.
+          </p>
+          <button onClick={() => window.location.reload()}
+            className="bg-roxo-700 hover:bg-roxo-600 text-white text-sm font-semibold rounded-2xl px-5 py-2.5 transition-colors">
+            Tentar de novo
+          </button>
+        </>
+      )}
+    </div>
+  );
 }
 
 function AppLogado() {

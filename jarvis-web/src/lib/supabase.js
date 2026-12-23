@@ -7,11 +7,13 @@ import { createClient } from "@supabase/supabase-js";
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseKey = import.meta.env.VITE_SUPABASE_KEY;
 
+export const CHAVE_SESSAO = "jarvis-auth";
+
 export const supabase = createClient(supabaseUrl, supabaseKey, {
   auth: {
     persistSession: true,
     autoRefreshToken: true,
     // A sessão sobrevive a fechar o app (é um PWA, usado todo dia no celular).
-    storageKey: "jarvis-auth",
+    storageKey: CHAVE_SESSAO,
   },
 });
