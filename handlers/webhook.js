@@ -9,6 +9,7 @@ const { detectarEventoFaculdade, despacharEventoFaculdade, detectarPlanoFaculdad
 const { detectarComandoPSH, processarComandoPSH, confirmarVendaPSH } = require("./psh");
 const { obterEstado, salvarEstado, deletarEstado } = require("../services/pending-states");
 const { encontrarSimilar } = require("../utils/similarity");
+const { lerRespostaExtrato } = require("../utils/confirmacao");
 const { enviarMensagem, baixarMidia } = require("../services/evolution");
 const { extrairDados, revisarCategorias, transcreverAudio, analisarImagem, analisarPDF, extrairExtratoTexto, extrairExtrato } = require("../services/openai");
 const { getCategorias, getListaCategorias, adicionarCategoria, getEmoji } = require("../services/categorias");
@@ -239,20 +240,18 @@ async function processarMensagem(texto, remoteJid, canal = "whatsapp") {
   // ── Verifica extrato pendente ─────────────────────────────────
   const estadoExtrato = await obterEstado(remoteJid, "extrato");
   if (estadoExtrato) {
-    const texto_lower = texto.toLowerCase().trim();
     const { novas, duplicatas } = estadoExtrato;
+    const resposta = lerRespostaExtrato(texto);
 
-    if (["sim", "s", "tudo", "adicionar tudo", "pode", "confirmar"].some(p => texto_lower === p || texto_lower.includes(p))) {
+    if (resposta.acao === "confirmar") {
       await deletarEstado(remoteJid, "extrato");
       const qtd = await adicionarLoteGastos(novas);
       await responder(`✅ *${qtd} gastos adicionados!*\n💸 Total: R$ ${novas.reduce((s,t) => s + t.valor, 0).toFixed(2)}`);
       return { texto: respostas.join("\n\n"), opcoes: opcoesFinais };
     }
 
-    const matchNumeros = texto_lower.match(/(?:adicionar\s+)?([\d,\s]+)/);
-    if (matchNumeros) {
-      const nums = matchNumeros[1].split(",").map(n => parseInt(n.trim())).filter(n => !isNaN(n));
-      const selecionadas = nums.map(n => {
+    if (resposta.acao === "escolher") {
+      const selecionadas = resposta.numeros.map(n => {
         if (n <= novas.length) return novas[n - 1];
         return (duplicatas || [])[n - novas.length - 1];
       }).filter(Boolean);
@@ -264,22 +263,15 @@ async function processarMensagem(texto, remoteJid, canal = "whatsapp") {
       }
     }
 
-    if (["não", "nao", "n", "cancelar", "cancel"].some(p => texto_lower === p || texto_lower.includes(p))) {
+    if (resposta.acao === "cancelar") {
       await deletarEstado(remoteJid, "extrato");
       await responder("❌ Importação cancelada.");
       return { texto: respostas.join("\n\n"), opcoes: opcoesFinais };
     }
 
     // Detecta pedido de mudança de mês ("adicionar no julho", "muda para junho", "é de março")
-    const MESES_DETECCAO = {
-      "janeiro": "Janeiro", "fevereiro": "Fevereiro", "março": "Março", "marco": "Março",
-      "abril": "Abril", "maio": "Maio", "junho": "Junho", "julho": "Julho",
-      "agosto": "Agosto", "setembro": "Setembro", "outubro": "Outubro",
-      "novembro": "Novembro", "dezembro": "Dezembro",
-    };
-    const mesMencionado = Object.keys(MESES_DETECCAO).find(m => texto_lower.includes(m));
-    if (mesMencionado) {
-      const novoMes = MESES_DETECCAO[mesMencionado];
+    if (resposta.acao === "mes") {
+      const novoMes = resposta.mes;
       const novasAtualizadas = novas.map(t => ({ ...t, mes: novoMes }));
       await salvarEstado(remoteJid, "extrato", { novas: novasAtualizadas, duplicatas });
       const total = novasAtualizadas.reduce((s, t) => s + Number(t.valor || 0), 0);
