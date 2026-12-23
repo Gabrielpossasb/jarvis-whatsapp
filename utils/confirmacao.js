@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────
-//  utils/confirmacao.js — Lê a resposta a "o que deseja fazer com o extrato?"
+//  utils/confirmacao.js — Lê a resposta do usuário a um pedido de confirmação
 // ─────────────────────────────────────────────
 
 const { MESES } = require("../config");
@@ -35,4 +35,23 @@ function lerRespostaExtrato(texto) {
   return { acao: "nao_entendi" };
 }
 
-module.exports = { lerRespostaExtrato };
+const COMECA_SIM = new Set(["sim", "s", "ss", "yes", "ok", "confirma", "confirmo", "confirmar"]);
+const CONCORDA = new Set([...CONFIRMA, "yes", "isso", "claro", "certo", "beleza", "blz", "certeza", "perfeito", "adicionar", "adiciona"]);
+const NEUTRA = new Set([...ACOMPANHA, "mesmo", "com", "ta", "esta", "tudo", "registrar", "registra", "salvar", "salva"]);
+const RESSALVA = new Set(["mas", "menos", "exceto", "porem", "espera", "calma"]);
+
+// Sim/não simples: "sim" | "nao" | null (não dá para saber, então nada é gravado).
+// Aceita "sim, foi pro João", mas não "sim, mas eram 3".
+function lerSimNao(texto) {
+  const palavras = semAcento(texto).match(/[a-z]+|\d+/g) || [];
+  if (!palavras.length) return null;
+  const negou = palavras.some(p => CANCELA.has(p));
+  // Numa frase longa o "não" costuma ser de outro assunto ("tarefas que ainda não fiz").
+  if (CANCELA.has(palavras[0]) || (palavras[0] === "no" && palavras.length === 1) || (negou && palavras.length <= 4)) return "nao";
+  if (negou || palavras.some(p => RESSALVA.has(p))) return null;
+  if (COMECA_SIM.has(palavras[0])) return "sim";
+  const todasConhecidas = palavras.every(p => CONCORDA.has(p) || NEUTRA.has(p));
+  return todasConhecidas && palavras.some(p => CONCORDA.has(p)) ? "sim" : null;
+}
+
+module.exports = { lerRespostaExtrato, lerSimNao };

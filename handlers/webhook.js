@@ -9,7 +9,7 @@ const { detectarEventoFaculdade, despacharEventoFaculdade, detectarPlanoFaculdad
 const { detectarComandoPSH, processarComandoPSH, confirmarVendaPSH } = require("./psh");
 const { obterEstado, salvarEstado, deletarEstado } = require("../services/pending-states");
 const { encontrarSimilar } = require("../utils/similarity");
-const { lerRespostaExtrato } = require("../utils/confirmacao");
+const { lerRespostaExtrato, lerSimNao } = require("../utils/confirmacao");
 const { enviarMensagem, baixarMidia } = require("../services/evolution");
 const { extrairDados, revisarCategorias, transcreverAudio, analisarImagem, analisarPDF, extrairExtratoTexto, extrairExtrato } = require("../services/openai");
 const { getCategorias, getListaCategorias, adicionarCategoria, getEmoji } = require("../services/categorias");
@@ -293,11 +293,11 @@ async function processarMensagem(texto, remoteJid, canal = "whatsapp") {
   // ── Verifica se há tarefa pendente de confirmação ─────────────
   const estadoTarefa = await obterEstado(remoteJid, "tarefa");
   if (estadoTarefa) {
-    const textoBusca = texto.toLowerCase().trim();
     const { dados: dadosPendentes, dataRegistro: dataPendente } = estadoTarefa;
 
-    const confirmou = ["sim", "s", "pode", "adicionar", "confirmar", "yes"].some(p => textoBusca.includes(p));
-    const cancelou  = ["não", "nao", "n", "cancelar", "cancel", "no"].some(p => textoBusca.includes(p));
+    const resposta = lerSimNao(texto);
+    const confirmou = resposta === "sim";
+    const cancelou  = resposta === "nao";
 
     if (confirmou) {
       await deletarEstado(remoteJid, "tarefa");
@@ -310,16 +310,17 @@ async function processarMensagem(texto, remoteJid, canal = "whatsapp") {
       return { texto: respostas.join("\n\n"), opcoes: opcoesFinais };
     }
     await deletarEstado(remoteJid, "tarefa");
+    await responder("⚠️ A tarefa que esperava confirmação não foi adicionada.");
   }
 
   // ── Verifica lote de eventos de faculdade pendente de confirmação ──
   const estadoEventoLote = await obterEstado(remoteJid, "evento_faculdade_lote");
   if (estadoEventoLote) {
-    const textoBusca = texto.toLowerCase().trim();
     const { eventos } = estadoEventoLote;
 
-    const confirmou = ["sim", "s", "pode", "confirmar", "yes"].some(p => textoBusca.includes(p));
-    const cancelou  = ["não", "nao", "n", "cancelar", "cancel", "no"].some(p => textoBusca.includes(p));
+    const resposta = lerSimNao(texto);
+    const confirmou = resposta === "sim";
+    const cancelou  = resposta === "nao";
 
     if (confirmou) {
       await deletarEstado(remoteJid, "evento_faculdade_lote");
@@ -333,14 +334,15 @@ async function processarMensagem(texto, remoteJid, canal = "whatsapp") {
       return { texto: respostas.join("\n\n"), opcoes: opcoesFinais };
     }
     await deletarEstado(remoteJid, "evento_faculdade_lote");
+    await responder("⚠️ Os eventos que esperavam confirmação não foram adicionados.");
   }
 
   // ── Verifica venda do PSH pendente de confirmação ──
   const estadoVendaPSH = await obterEstado(remoteJid, "venda_psh");
   if (estadoVendaPSH) {
-    const textoBusca = texto.toLowerCase().trim();
-    const confirmou = ["sim", "s", "pode", "confirmar", "yes"].some(p => textoBusca.includes(p));
-    const cancelou  = ["não", "nao", "n", "cancelar", "cancel", "no"].some(p => textoBusca.includes(p));
+    const resposta = lerSimNao(texto);
+    const confirmou = resposta === "sim";
+    const cancelou  = resposta === "nao";
 
     if (confirmou) {
       await deletarEstado(remoteJid, "venda_psh");
@@ -352,6 +354,7 @@ async function processarMensagem(texto, remoteJid, canal = "whatsapp") {
       return { texto: respostas.join("\n\n"), opcoes: opcoesFinais };
     }
     await deletarEstado(remoteJid, "venda_psh");
+    await responder("⚠️ A venda que esperava confirmação não foi registrada.");
   }
 
   // ── Verifica evento de faculdade que já existe (substituir ou duplicar) ──
@@ -392,10 +395,10 @@ async function processarMensagem(texto, remoteJid, canal = "whatsapp") {
     const textoBusca = texto.toLowerCase().trim();
     const { eventos, formula, aulas } = estadoPlano;
 
-    const substituiu = textoBusca.includes("substitu");
-    const confirmou = substituiu
-      || ["sim", "s", "pode", "confirmar", "yes", "adicionar", "adiciona"].some(p => textoBusca.includes(p));
-    const cancelou  = ["não", "nao", "n", "cancelar", "cancel", "no"].some(p => textoBusca.includes(p));
+    const resposta = lerSimNao(texto);
+    const cancelou  = resposta === "nao";
+    const substituiu = !cancelou && textoBusca.includes("substitu");
+    const confirmou = substituiu || resposta === "sim";
 
     if (confirmou) {
       await deletarEstado(remoteJid, "plano_faculdade");
@@ -439,16 +442,17 @@ async function processarMensagem(texto, remoteJid, canal = "whatsapp") {
       return { texto: respostas.join("\n\n"), opcoes: opcoesFinais };
     }
     await deletarEstado(remoteJid, "plano_faculdade");
+    await responder("⚠️ O plano que esperava confirmação não foi salvo.");
   }
 
   // ── Verifica cadastro de matéria pendente (via chat) de confirmação ──
   const estadoAula = await obterEstado(remoteJid, "aula_faculdade");
   if (estadoAula) {
-    const textoBusca = texto.toLowerCase().trim();
     const { aulas } = estadoAula;
 
-    const confirmou = ["sim", "s", "pode", "confirmar", "yes"].some(p => textoBusca.includes(p));
-    const cancelou  = ["não", "nao", "n", "cancelar", "cancel", "no"].some(p => textoBusca.includes(p));
+    const resposta = lerSimNao(texto);
+    const confirmou = resposta === "sim";
+    const cancelou  = resposta === "nao";
 
     if (confirmou) {
       await deletarEstado(remoteJid, "aula_faculdade");
@@ -462,6 +466,7 @@ async function processarMensagem(texto, remoteJid, canal = "whatsapp") {
       return { texto: respostas.join("\n\n"), opcoes: opcoesFinais };
     }
     await deletarEstado(remoteJid, "aula_faculdade");
+    await responder("⚠️ A matéria que esperava confirmação não foi cadastrada.");
   }
 
   // ── Verifica esclarecimento pendente (bot fez uma pergunta e espera resposta) ──
