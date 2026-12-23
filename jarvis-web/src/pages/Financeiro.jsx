@@ -1,23 +1,11 @@
 import { useState, useEffect, useMemo } from "react";
-import { supabase } from "../lib/supabase";
 import { useHeader } from "../contexts/useHeader";
-
-const MESES_ORDEM = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
-
-const CORES_CAT = {
-  "Assinaturas":        "#6c5fff",
-  "Cartão/Fatura":      "#f87171",
-  "Dívidas/Empréstimo": "#fb923c",
-  "Transporte":         "#34d399",
-  "Alimentação":        "#fbbf24",
-  "Relacionamento":     "#f472b6",
-  "Presentes":          "#a78bfa",
-  "Cuidados Pessoais":  "#38bdf8",
-  "Saúde":              "#4ade80",
-  "Outros":             "#94a3b8",
-};
-
-const fmt = v => `R$ ${Number(v || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`;
+import SeletorPeriodo from "../components/SeletorPeriodo";
+import CardsFinancas from "../components/CardsFinancas";
+import {
+  buscarGastos, contaDe, corDaCategoria, ehFixa, ehGanho, fmt, iconeConta, listarPeriodos,
+  maisRecentePrimeiro, MESES, nomePeriodo, periodoAtual, periodoDe, resumir, somar,
+} from "../lib/financas";
 
 function MiniBar({ valor, total, cor }) {
   const pct = total > 0 ? Math.min((valor / total) * 100, 100) : 0;
@@ -29,63 +17,34 @@ function MiniBar({ valor, total, cor }) {
 }
 
 // ── Relatório Anual ──────────────────────────────────────────────
-function RelatorioAnual({ todosMeses }) {
-  const resumo = MESES_ORDEM.map(mes => {
-    const lancsMes = todosMeses.filter(g => g.mes === mes);
-    const gastosMes = lancsMes.filter(g => (g.natureza || "gasto") === "gasto");
-    const ganhosMes = lancsMes.filter(g => g.natureza === "ganho");
-    const fixas = gastosMes.filter(g => g.tipo === "fixa").reduce((s, g) => s + Number(g.valor || 0), 0);
-    const variaveis = gastosMes.filter(g => g.tipo === "variavel").reduce((s, g) => s + Number(g.valor || 0), 0);
-    const ganhos = ganhosMes.reduce((s, g) => s + Number(g.valor || 0), 0);
-    return { mes, fixas, variaveis, total: fixas + variaveis, ganhos, saldo: ganhos - fixas - variaveis };
+function RelatorioAnual({ gastos }) {
+  const resumo = MESES.map(mes => {
+    const r = resumir(gastos.filter(g => g.mes === mes));
+    return { mes, fixas: r.fixas, variaveis: r.variaveis, total: r.total, ganhos: r.ganhos, saldo: r.ganhos - r.total };
   });
-
-  const totalAnual = resumo.reduce((s, m) => s + m.total, 0);
-  const totalGanhosAnual = resumo.reduce((s, m) => s + m.ganhos, 0);
-  const totalFixas = resumo.reduce((s, m) => s + m.fixas, 0);
-  const totalVariaveis = resumo.reduce((s, m) => s + m.variaveis, 0);
+  const ano = resumir(gastos);
+  const totalAnual = ano.total;
+  const totalGanhosAnual = ano.ganhos;
+  const totalFixas = ano.fixas;
+  const totalVariaveis = ano.variaveis;
   const maxTotal = Math.max(...resumo.map(m => Math.max(m.total, m.ganhos)), 1);
-
-  const todosGastosFlat = todosMeses.filter(g => (g.natureza || "gasto") === "gasto");
-  const gastosNubankAnual = todosGastosFlat.filter(g => g.meio_pagamento === "Nubank").reduce((s, g) => s + Number(g.valor || 0), 0);
-  const gastosMPAnual = todosGastosFlat.filter(g => g.meio_pagamento === "Mercado Pago").reduce((s, g) => s + Number(g.valor || 0), 0);
-  const saldoNubankAnual = totalGanhosAnual - gastosNubankAnual;
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Cards anuais */}
-      {(() => {
-        const cards = [
-          { label: "Ganhos", sub: "Nubank", valor: fmt(totalGanhosAnual), cor: "text-emerald-400", border: "border-emerald-500/20", icon: "💚" },
-          { label: "Gastos", sub: "Nubank", valor: fmt(gastosNubankAnual), cor: "text-violet-400", border: "border-violet-500/20", icon: "💜" },
-          { label: "Fatura", sub: "Mercado Pago", valor: fmt(gastosMPAnual), cor: "text-yellow-400", border: "border-yellow-500/20", icon: "🟡" },
-          { label: "Saldo", sub: "Nubank", valor: fmt(saldoNubankAnual), cor: saldoNubankAnual >= 0 ? "text-emerald-400" : "text-red-400", border: saldoNubankAnual >= 0 ? "border-emerald-500/20" : "border-red-500/20", icon: saldoNubankAnual >= 0 ? "✅" : "⚠️" },
-        ];
-        return (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {cards.map((c, i) => (
-              <div key={i} className={`bg-cinza-900 border ${c.border} rounded-xl p-3 md:p-4`}>
-                <div className="text-[10px] text-cinza-350 mb-0.5">{c.icon} {c.label}</div>
-                <div className="text-[9px] text-cinza-300 mb-2">{c.sub}</div>
-                <div className={`font-mono text-base md:text-xl font-medium ${c.cor}`}>{c.valor}</div>
-              </div>
-            ))}
-          </div>
-        );
-      })()}
+      <CardsFinancas resumo={ano} />
 
       {/* Gráfico de barras anual */}
       <div className="bg-cinza-900 border border-cinza-800 rounded-xl p-5">
-        <div className="text-xs text-cinza-350 tracking-wider mb-5">DESPESAS POR MÊS</div>
+        <div className="text-xs text-cinza-350 tracking-wider mb-5">Ganhos e gastos por mês</div>
         <div className="flex items-end gap-1 h-36">
-          {resumo.map(({ mes, fixas, variaveis, total, ganhos, saldo }) => {
+          {resumo.map(({ mes, fixas, variaveis, total, ganhos, saldo }, i) => {
             const altGastos = total > 0 ? (total / maxTotal) * 100 : 0;
             const altGanhos = ganhos > 0 ? (ganhos / maxTotal) * 100 : 0;
             const temDados = total > 0 || ganhos > 0;
             return (
               <div key={mes} className="flex-1 flex flex-col items-center gap-1 group relative">
                 {temDados && (
-                  <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 bg-cinza-700 border border-cinza-600 rounded-lg px-3 py-2 text-xs whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity z-10 pointer-events-none">
+                  <div className={`hidden group-hover:block absolute bottom-full mb-2 ${i < 3 ? "left-0" : i > 8 ? "right-0" : "left-1/2 -translate-x-1/2"} bg-cinza-700 border border-cinza-600 rounded-lg px-3 py-2 text-xs whitespace-nowrap z-10 pointer-events-none`}>
                     <div className="font-semibold text-cinza-50 mb-1">{mes}</div>
                     {ganhos > 0 && <div className="text-emerald-400">Ganhos: {fmt(ganhos)}</div>}
                     <div className="text-orange-400">Fixas: {fmt(fixas)}</div>
@@ -127,10 +86,10 @@ function RelatorioAnual({ todosMeses }) {
       {/* Tabela resumo anual */}
       <div className="bg-cinza-900 border border-cinza-800 rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
-          <div style={{ minWidth: "420px" }}>
+          <div style={{ minWidth: "560px" }}>
             <div className="grid px-4 py-2.5 border-b border-cinza-800 text-[10px] text-cinza-350 tracking-wider"
               style={{ gridTemplateColumns: "1fr 1fr 1fr 1fr 1fr" }}>
-              <span>MÊS</span><span>GANHOS</span><span>FIXAS</span><span>VARIÁVEIS</span><span>SALDO</span>
+              <span>Mês</span><span>Ganhos</span><span>Fixas</span><span>Variáveis</span><span>Saldo geral</span>
             </div>
             {resumo.map((m, i) => {
               const temDados = m.total > 0 || m.ganhos > 0;
@@ -165,14 +124,13 @@ function RelatorioAnual({ todosMeses }) {
 function RelatorioMensal({ gastos, mes }) {
   const [abaTabela, setAbaTabela] = useState("fixas");
 
-  const somenteGastos = gastos.filter(g => (g.natureza || "gasto") === "gasto");
-  const somenteGanhos = gastos.filter(g => g.natureza === "ganho");
-  const fixas    = somenteGastos.filter(g => g.tipo === "fixa");
-  const variaveis = somenteGastos.filter(g => g.tipo === "variavel");
-  const totalFixas     = fixas.reduce((s, g) => s + Number(g.valor || 0), 0);
-  const totalVariaveis = variaveis.reduce((s, g) => s + Number(g.valor || 0), 0);
-  const totalGeral     = totalFixas + totalVariaveis;
-  const totalGanhos    = somenteGanhos.reduce((s, g) => s + Number(g.valor || 0), 0);
+  const somenteGastos = gastos.filter(g => !ehGanho(g)).sort(maisRecentePrimeiro);
+  // Sem tipo preenchido conta como variável: fora dos dois grupos, sumiria do total.
+  const fixas = somenteGastos.filter(ehFixa);
+  const variaveis = somenteGastos.filter(g => !ehFixa(g));
+  const totalFixas = somar(fixas);
+  const totalVariaveis = somar(variaveis);
+  const totalGeral = totalFixas + totalVariaveis;
 
   const porCategoria = somenteGastos.reduce((acc, g) => {
     const cat = g.categoria || "Outros";
@@ -182,7 +140,7 @@ function RelatorioMensal({ gastos, mes }) {
   const catOrdenadas = Object.entries(porCategoria).sort((a, b) => b[1] - a[1]);
 
   const porMeio = somenteGastos.reduce((acc, g) => {
-    const meio = g.meio_pagamento || "Outro";
+    const meio = contaDe(g);
     acc[meio] = (acc[meio] || 0) + Number(g.valor || 0);
     return acc;
   }, {});
@@ -190,41 +148,18 @@ function RelatorioMensal({ gastos, mes }) {
   const tabela = abaTabela === "fixas" ? fixas : variaveis;
 
   if (gastos.length === 0) {
-    return <div className="text-center text-cinza-350 py-10 text-sm">Nenhum dado para {mes} ✨</div>;
+    return <div className="text-center text-cinza-350 py-10 text-sm">Nenhum lançamento em {mes}</div>;
   }
-
-  const gastosNubank = somenteGastos.filter(g => g.meio_pagamento === "Nubank").reduce((s, g) => s + Number(g.valor || 0), 0);
-  const gastosMercadoPago = somenteGastos.filter(g => g.meio_pagamento === "Mercado Pago").reduce((s, g) => s + Number(g.valor || 0), 0);
-  const saldoNubank = totalGanhos - gastosNubank;
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Cards */}
-      {(() => {
-        const cards = [
-          { label: "Ganhos", sub: "Nubank", valor: fmt(totalGanhos), cor: "text-emerald-400", border: "border-emerald-500/20", icon: "💚" },
-          { label: "Gastos", sub: "Nubank", valor: fmt(gastosNubank), cor: "text-violet-400", border: "border-violet-500/20", icon: "💜" },
-          { label: "Fatura", sub: "Mercado Pago", valor: fmt(gastosMercadoPago), cor: "text-yellow-400", border: "border-yellow-500/20", icon: "🟡" },
-          { label: "Saldo", sub: "Nubank", valor: fmt(saldoNubank), cor: saldoNubank >= 0 ? "text-emerald-400" : "text-red-400", border: saldoNubank >= 0 ? "border-emerald-500/20" : "border-red-500/20", icon: saldoNubank >= 0 ? "✅" : "⚠️" },
-        ];
-        return (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {cards.map((c, i) => (
-              <div key={i} className={`bg-cinza-900 border ${c.border} rounded-xl p-3 md:p-4`}>
-                <div className="text-[10px] text-cinza-350 mb-0.5">{c.icon} {c.label}</div>
-                <div className="text-[9px] text-cinza-300 mb-2">{c.sub}</div>
-                <div className={`font-mono text-base md:text-xl font-medium ${c.cor}`}>{c.valor}</div>
-              </div>
-            ))}
-          </div>
-        );
-      })()}
+      <CardsFinancas resumo={resumir(gastos)} />
 
       {/* Gráficos */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Por categoria */}
         <div className="bg-cinza-900 border border-cinza-800 rounded-xl p-4">
-          <div className="text-xs text-cinza-350 tracking-wider mb-4">GASTO POR CATEGORIA</div>
+          <div className="text-xs text-cinza-350 tracking-wider mb-4">Gasto por categoria</div>
           <div className="flex flex-col gap-3">
             {catOrdenadas.map(([cat, val]) => (
               <div key={cat}>
@@ -232,7 +167,7 @@ function RelatorioMensal({ gastos, mes }) {
                   <span className="text-cinza-200">{cat}</span>
                   <span className="font-mono text-cinza-350">{fmt(val)}</span>
                 </div>
-                <MiniBar valor={val} total={totalGeral} cor={CORES_CAT[cat] || "#6c5fff"} />
+                <MiniBar valor={val} total={totalGeral} cor={corDaCategoria(cat)} />
               </div>
             ))}
           </div>
@@ -240,15 +175,15 @@ function RelatorioMensal({ gastos, mes }) {
 
         {/* Por meio */}
         <div className="bg-cinza-900 border border-cinza-800 rounded-xl p-4">
-          <div className="text-xs text-cinza-350 tracking-wider mb-4">POR MEIO DE PAGAMENTO</div>
+          <div className="text-xs text-cinza-350 tracking-wider mb-4">Por conta</div>
           <div className="flex flex-col gap-4">
             {Object.entries(porMeio).map(([meio, val]) => {
               const pct = totalGeral > 0 ? ((val / totalGeral) * 100).toFixed(1) : 0;
-              const cor = meio === "Nubank" ? "#a78bfa" : "#fbbf24";
+              const cor = meio === "Nubank" ? "#a78bfa" : meio === "Mercado Pago" ? "#fbbf24" : "#94a3b8";
               return (
                 <div key={meio}>
                   <div className="flex justify-between items-center mb-1">
-                    <span className="text-sm">{meio === "Nubank" ? "💜" : "🟡"} {meio}</span>
+                    <span className="text-sm">{iconeConta(meio)} {meio}</span>
                     <div className="text-right">
                       <div className="font-mono text-sm" style={{ color: cor }}>{fmt(val)}</div>
                       <div className="text-xs text-cinza-350">{pct}%</div>
@@ -293,28 +228,19 @@ function RelatorioMensal({ gastos, mes }) {
             </span>
           </div>
         </div>
-        <div className="overflow-x-auto">
-          <div style={{ minWidth: "500px" }}>
-            <div className="grid px-4 py-2.5 border-b border-cinza-800 text-[10px] text-cinza-350 tracking-wider"
-              style={{ gridTemplateColumns: "70px 1fr 110px 140px 120px" }}>
-              <span>DATA</span><span>DESCRIÇÃO</span><span>VALOR</span><span>PAGAMENTO</span><span>CATEGORIA</span>
-            </div>
-            {tabela.map((g, i) => (
-              <div key={g.id}
-                className={`grid items-center px-4 py-3 text-sm hover:bg-cinza-850 transition-colors ${i < tabela.length - 1 ? "border-b border-cinza-850" : ""}`}
-                style={{ gridTemplateColumns: "70px 1fr 110px 140px 120px" }}>
-                <span className="font-mono text-xs text-cinza-200">{g.data}</span>
-                <span className="text-cinza-100 font-medium truncate pr-2">{g.descricao}</span>
-                <span className="font-mono text-red-400 font-semibold">{fmt(g.valor)}</span>
-                <span className="text-xs text-cinza-350">{g.meio_pagamento === "Nubank" ? "💜 Nubank" : "🟡 Mercado Pago"}</span>
-                <span className="text-xs px-2 py-0.5 rounded w-fit"
-                  style={{ background: `${CORES_CAT[g.categoria] || "#6c5fff"}20`, color: CORES_CAT[g.categoria] || "#6c5fff" }}>
-                  {g.categoria}
-                </span>
+        {tabela.length === 0 && <div className="text-center text-cinza-300 py-8 text-sm">Nada aqui neste mês</div>}
+        {tabela.map((g, i) => (
+          <div key={g.id} className={`flex items-center gap-3 px-4 py-3 ${i < tabela.length - 1 ? "border-b border-cinza-850" : ""}`}>
+            <span className="w-12 shrink-0 text-xs text-cinza-200">{g.data}</span>
+            <div className="flex-1 min-w-0">
+              <div className="text-sm font-medium text-cinza-100 truncate">{g.descricao}</div>
+              <div className="text-xs text-cinza-300 truncate mt-0.5">
+                <span style={{ color: corDaCategoria(g.categoria) }}>{g.categoria || "Sem categoria"}</span> · {contaDe(g)}
               </div>
-            ))}
+            </div>
+            <span className="shrink-0 text-sm font-semibold text-red-400 tabular-nums">{fmt(g.valor)}</span>
           </div>
-        </div>
+        ))}
       </div>
     </div>
   );
@@ -324,73 +250,72 @@ function RelatorioMensal({ gastos, mes }) {
 export default function Financeiro() {
   const { setCfg } = useHeader();
   const [visao, setVisao] = useState("mes"); // "mes" | "ano"
-  const [mesSel, setMesSel] = useState("");
-  const [todosMeses, setTodosMeses] = useState([]);
-  const [mesesDisponiveis, setMesesDisponiveis] = useState([]);
+  const [periodo, setPeriodo] = useState(periodoAtual);
+  const [ano, setAno] = useState(() => periodoAtual().slice(0, 4));
+  const [todos, setTodos] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [erro, setErro] = useState(false);
 
-  // Derivado de todosMeses + mesSel — nunca setado à parte, então não
-  // precisa de estado próprio nem de efeito pra ressincronizar.
-  const gastosMes = useMemo(
-    () => todosMeses.filter(g => g.mes === mesSel),
-    [todosMeses, mesSel]
-  );
+  const periodos = useMemo(() => listarPeriodos(todos), [todos]);
+  const anos = useMemo(() => [...new Set(periodos.map(p => p.slice(0, 4)))], [periodos]);
+  const gastosMes = useMemo(() => todos.filter(g => periodoDe(g) === periodo), [todos, periodo]);
+  const gastosAno = useMemo(() => todos.filter(g => periodoDe(g)?.startsWith(ano)), [todos, ano]);
 
-  async function carregarTudo() {
-    const { data } = await supabase.from("gastos").select("*").order("mes");
-    const todos = data || [];
-    setTodosMeses(todos);
-
-    const unicos = [...new Set(todos.map(g => g.mes).filter(Boolean))];
-    const ordenados = MESES_ORDEM.filter(m => unicos.includes(m));
-    setMesesDisponiveis(ordenados);
-    if (ordenados.length > 0) setMesSel(ordenados[ordenados.length - 1]);
-    setLoading(false);
+  async function carregar() {
+    try {
+      const lista = await buscarGastos();
+      setTodos(lista);
+      setErro(false);
+      const comDados = lista.map(periodoDe).filter(p => p && p <= periodoAtual()).sort();
+      if (comDados.length) setPeriodo(comDados[comDados.length - 1]);
+    } catch {
+      setErro(true);
+    } finally {
+      setLoading(false);
+    }
   }
 
-  // Busca inicial ao montar — carregarTudo só seta estado depois do await,
+  // Busca inicial ao montar — carregar só seta estado depois do await,
   // mas a regra não distingue isso do caso síncrono.
   // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { carregarTudo(); }, []);
+  useEffect(() => { carregar(); }, []);
 
   useEffect(() => {
+    const quantos = (visao === "ano" ? gastosAno : gastosMes).length;
     setCfg({
       title: "Financeiro",
-      subtitle: visao === "ano" ? "Relatório anual 2026" : `${gastosMes.length} lançamentos · ${mesSel}`,
+      subtitle: `${quantos} ${quantos === 1 ? "lançamento" : "lançamentos"}`,
       right: (
-        <div className="flex rounded-lg border border-cinza-700 overflow-hidden shrink-0">
+        <div className="flex rounded-xl border border-cinza-700 overflow-hidden shrink-0">
           {[{ id: "mes", label: "Mensal" }, { id: "ano", label: "Anual" }].map(v => (
             <button key={v.id} onClick={() => setVisao(v.id)}
-              className={`px-4 py-1.5 text-xs font-medium transition-all
-                ${visao === v.id ? "bg-roxo-700 text-white" : "text-cinza-200 hover:text-cinza-300"}`}>
+              className={`px-4 py-2 text-xs font-medium transition-all
+                ${visao === v.id ? "bg-roxo-700 text-white" : "text-cinza-200 hover:text-cinza-50"}`}>
               {v.label}
             </button>
           ))}
         </div>
       ),
-      secondRow: visao === "mes" ? (
-        <div className="flex gap-2 overflow-x-auto no-scrollbar">
-          {mesesDisponiveis.map(m => (
-            <button key={m} onClick={() => setMesSel(m)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all shrink-0
-                ${mesSel === m ? "border-roxo-700 bg-roxo-700/13 text-roxo-400" : "border-cinza-700 text-cinza-200 hover:border-cinza-600"}`}>
-              {m}
-            </button>
-          ))}
-        </div>
-      ) : null,
+      secondRow: visao === "mes"
+        ? <SeletorPeriodo opcoes={periodos} valor={periodo} onChange={setPeriodo} rotulo={nomePeriodo} />
+        : <SeletorPeriodo opcoes={anos} valor={ano} onChange={setAno} rotulo={a => a} />,
     });
-  }, [visao, mesSel, gastosMes.length, mesesDisponiveis]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [visao, periodo, periodos, ano, anos, gastosMes, gastosAno]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="flex flex-col h-full">
-      <div className="flex-1 overflow-y-auto px-6 py-5">
+      <div className="flex-1 overflow-y-auto px-4 md:px-6 py-5">
         {loading ? (
           <div className="text-center text-cinza-350 py-10 text-sm">Carregando...</div>
+        ) : erro ? (
+          <div className="text-center py-10 text-sm text-cinza-200">
+            Não consegui carregar seus lançamentos.
+            <button onClick={carregar} className="block mx-auto mt-3 px-4 py-2 rounded-xl border border-cinza-700 text-roxo-400">Tentar de novo</button>
+          </div>
         ) : visao === "ano" ? (
-          <RelatorioAnual todosMeses={todosMeses} />
+          <RelatorioAnual gastos={gastosAno} />
         ) : (
-          <RelatorioMensal gastos={gastosMes} mes={mesSel} />
+          <RelatorioMensal gastos={gastosMes} mes={nomePeriodo(periodo)} />
         )}
       </div>
     </div>

@@ -1,22 +1,15 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { supabase } from "../lib/supabase";
 import { useHeader } from "../contexts/useHeader";
 import Modal from "../components/Modal";
+import SeletorPeriodo from "../components/SeletorPeriodo";
+import CardsFinancas from "../components/CardsFinancas";
+import FiltroLancamentos from "../components/FiltroLancamentos";
 import { api } from "../lib/api";
-
-const MESES_ORDEM = ["Janeiro","Fevereiro","Março","Abril","Maio","Junho","Julho","Agosto","Setembro","Outubro","Novembro","Dezembro"];
-const fmt = v => `R$ ${Number(v || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`;
-
-const CORES_CAT = {
-  "Assinaturas": "#6c5fff", "Cartão/Fatura": "#f87171",
-  "Dívidas/Empréstimo": "#fb923c", "Transporte": "#34d399",
-  "Alimentação": "#fbbf24", "Relacionamento": "#f472b6",
-  "Presentes": "#a78bfa", "Cuidados Pessoais": "#38bdf8",
-  "Saúde": "#4ade80", "Outros": "#94a3b8",
-  "Salário": "#10b981", "Freela": "#06b6d4",
-  "iFood (Entrega)": "#84cc16", "Transferência recebida": "#22d3ee",
-  "Outros ganhos": "#a3e635",
-};
+import {
+  buscarGastos, contaDe, corDaCategoria, ehFixa, ehGanho, fmt, iconeConta, listarPeriodos,
+  maisRecentePrimeiro, MESES, nomePeriodo, periodoAtual, periodoDe, resumir, somar,
+} from "../lib/financas";
 
 const CAT_ABREV = {
   "Dívidas/Empréstimo": "Dívidas",
@@ -27,14 +20,11 @@ const CAT_ABREV = {
   "Outros ganhos": "Outros G.",
 };
 
-const CATS_GASTO = [
-  "Alimentação","Assinaturas","Cartão/Fatura","Cuidados Pessoais",
-  "Dívidas/Empréstimo","Outros","Presentes","Relacionamento","Saúde","Transporte"
-];
-const CATS_GANHO = ["Salário","Freela","iFood (Entrega)","Transferência recebida","Outros ganhos"];
+const FILTRO_VAZIO = { natureza: "Tudo", busca: "", tipos: [], contas: [], categorias: [] };
+const semAcento = s => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
 // ── Célula de categoria editável ──────────────────────────────────
-function CatCell({ gasto, onUpdate }) {
+function CatCell({ gasto, categorias, onSalvar }) {
   const [editando, setEditando] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const selectRef = useRef();
@@ -44,20 +34,20 @@ function CatCell({ gasto, onUpdate }) {
   async function salvar(novacat) {
     if (novacat === gasto.categoria) { setEditando(false); return; }
     setSalvando(true);
-    await supabase.from("gastos").update({ categoria: novacat }).eq("id", gasto.id);
-    onUpdate(gasto.id, "categoria", novacat);
+    await onSalvar(gasto.id, "categoria", novacat);
     setSalvando(false);
     setEditando(false);
   }
 
   if (editando) {
-    const opcoes = gasto.natureza === "ganho" ? CATS_GANHO : CATS_GASTO;
+    const doTipo = categorias.filter(c => c.tipo === (ehGanho(gasto) ? "ganho" : "gasto")).map(c => c.nome);
+    const opcoes = [...new Set([...doTipo, gasto.categoria].filter(Boolean))];
     return (
       <select ref={selectRef} defaultValue={gasto.categoria}
         onChange={e => salvar(e.target.value)}
         onBlur={() => setEditando(false)}
         className="text-[10px] px-1.5 py-0.5 rounded border border-roxo-700 bg-cinza-850 text-cinza-50 outline-none w-full cursor-pointer"
-        style={{ maxWidth: 90 }}>
+        style={{ maxWidth: 140 }}>
         {opcoes.map(c => <option key={c} value={c}>{c}</option>)}
       </select>
     );
@@ -65,15 +55,15 @@ function CatCell({ gasto, onUpdate }) {
 
   return (
     <span onClick={() => setEditando(true)} title={`${gasto.categoria} — clique para editar`}
-      className="text-[10px] px-1.5 py-0.5 rounded w-fit max-w-full truncate cursor-pointer hover:opacity-70 transition-opacity"
-      style={{ background: `${CORES_CAT[gasto.categoria] || "#6c5fff"}20`, color: CORES_CAT[gasto.categoria] || "#6c5fff" }}>
-      {salvando ? "..." : (CAT_ABREV[gasto.categoria] || gasto.categoria)}
+      className="text-[11px] px-2 py-1 rounded-md w-fit max-w-full truncate cursor-pointer hover:opacity-70 transition-opacity"
+      style={{ background: `${corDaCategoria(gasto.categoria)}20`, color: corDaCategoria(gasto.categoria) }}>
+      {salvando ? "..." : (CAT_ABREV[gasto.categoria] || gasto.categoria || "Sem categoria")}
     </span>
   );
 }
 
 // ── Célula de tipo editável ───────────────────────────────────────
-function TipoCell({ gasto, onUpdate }) {
+function TipoCell({ gasto, onSalvar }) {
   const [editando, setEditando] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const selectRef = useRef();
@@ -83,15 +73,14 @@ function TipoCell({ gasto, onUpdate }) {
   async function salvar(novo) {
     if (novo === gasto.tipo) { setEditando(false); return; }
     setSalvando(true);
-    await supabase.from("gastos").update({ tipo: novo }).eq("id", gasto.id);
-    onUpdate(gasto.id, "tipo", novo);
+    await onSalvar(gasto.id, "tipo", novo);
     setSalvando(false);
     setEditando(false);
   }
 
   if (editando) {
     return (
-      <select ref={selectRef} defaultValue={gasto.tipo}
+      <select ref={selectRef} defaultValue={gasto.tipo || "variavel"}
         onChange={e => salvar(e.target.value)}
         onBlur={() => setEditando(false)}
         className="text-[10px] px-1.5 py-0.5 rounded border border-roxo-700 bg-cinza-850 text-cinza-50 outline-none cursor-pointer">
@@ -103,7 +92,7 @@ function TipoCell({ gasto, onUpdate }) {
 
   return (
     <span onClick={() => setEditando(true)} title="Clique para editar"
-      className={`text-[10px] px-1.5 py-0.5 rounded w-fit cursor-pointer hover:opacity-70 transition-opacity
+      className={`text-[11px] px-2 py-1 rounded-md w-fit cursor-pointer hover:opacity-70 transition-opacity
         ${gasto.tipo === "fixa" ? "bg-orange-400/10 text-orange-400" : "bg-violet-400/10 text-violet-400"}`}>
       {salvando ? "..." : gasto.tipo === "fixa" ? "Fixa" : "Var."}
     </span>
@@ -112,21 +101,21 @@ function TipoCell({ gasto, onUpdate }) {
 
 export default function Gastos() {
   const { setCfg } = useHeader();
-  const [gastos, setGastos] = useState([]);
+  const [todos, setTodos] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [tipoFiltro, setTipoFiltro] = useState("Todos");
-  const [catFiltro, setCatFiltro] = useState("Todas");
-  const [meioFiltro, setMeioFiltro] = useState("Todos");
-  const [mesSel, setMesSel] = useState("");
-  const [mesesComDados, setMesesComDados] = useState(new Set());
+  const [erro, setErro] = useState(false);
+  const [filtro, setFiltro] = useState(FILTRO_VAZIO);
+  const [periodo, setPeriodo] = useState(periodoAtual);
+  const [categorias, setCategorias] = useState([]);
+  const [excluindo, setExcluindo] = useState(null);
+  const [excluindoConteudo, setExcluindoConteudo] = useState(null);
+  if (excluindo && excluindo !== excluindoConteudo) setExcluindoConteudo(excluindo);
   const [toast, setToast] = useState(null);
 
   function showToast(message, type = "success") {
     setToast({ message, type });
     setTimeout(() => setToast(null), 3500);
   }
-
-  const [naturezaFiltro, setNaturezaFiltro] = useState("Todos");
 
   const [modalExtrato, setModalExtrato] = useState(false);
   const [extratoLoading, setExtratoLoading] = useState(false);
@@ -138,34 +127,43 @@ export default function Gastos() {
   const [extratoArquivo, setExtratoArquivo] = useState(null);
   const fileRef = useRef();
 
-  useEffect(() => { carregarMeses(); }, []);
-  useEffect(() => { if (mesSel) carregar(); }, [mesSel]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  async function carregarMeses(definirSel = true) {
-    const { data } = await supabase.from("gastos").select("mes");
-    const comDados = new Set((data || []).map(g => g.mes).filter(Boolean));
-    setMesesComDados(comDados);
-    if (definirSel) {
-      const mesAtual = MESES_ORDEM[new Date().getMonth()];
-      const ordenados = MESES_ORDEM.filter(m => comDados.has(m));
-      setMesSel(ordenados[ordenados.length - 1] || mesAtual);
+  async function carregar() {
+    try {
+      const lista = await buscarGastos();
+      setTodos(lista);
+      setErro(false);
+      return lista;
+    } catch {
+      setErro(true);
+      return [];
+    } finally {
+      setLoading(false);
     }
   }
 
-  async function carregar() {
-    setLoading(true);
-    const { data } = await supabase.from("gastos").select("*").eq("mes", mesSel).order("data");
-    setGastos(data || []);
-    setLoading(false);
+  useEffect(() => {
+    (async () => {
+      const lista = await carregar();
+      // Mês atual ainda vazio (dia 1º): abre no último que tem lançamento.
+      const comDados = lista.map(periodoDe).filter(p => p && p <= periodoAtual()).sort();
+      if (comDados.length) setPeriodo(comDados[comDados.length - 1]);
+    })();
+    supabase.from("categorias").select("nome, tipo").in("tipo", ["gasto", "ganho"]).order("nome")
+      .then(({ data }) => setCategorias(data || []));
+  }, []);
+
+  async function excluir(g) {
+    setExcluindo(null);
+    const { error } = await supabase.from("gastos").delete().eq("id", g.id);
+    if (error) { showToast("Não consegui excluir. Tente de novo.", "error"); return; }
+    setTodos(l => l.filter(x => x.id !== g.id));
+    showToast("Lançamento excluído");
   }
 
-  async function excluir(id) {
-    await supabase.from("gastos").delete().eq("id", id);
-    setGastos(g => g.filter(x => x.id !== id));
-  }
-
-  function atualizarCampo(id, campo, valor) {
-    setGastos(g => g.map(x => x.id === id ? { ...x, [campo]: valor } : x));
+  async function salvarCampo(id, campo, valor) {
+    const { error } = await supabase.from("gastos").update({ [campo]: valor }).eq("id", id);
+    if (error) { showToast("Não consegui salvar. Tente de novo.", "error"); return; }
+    setTodos(l => l.map(x => x.id === id ? { ...x, [campo]: valor } : x));
   }
 
   async function analisarExtrato() {
@@ -203,6 +201,7 @@ export default function Gastos() {
       setExtratoTexto("");
       setExtratoArquivo(null);
       setSelecionadasDup({});
+      if (fileRef.current) fileRef.current.value = "";
     }, 200);
   }
 
@@ -224,189 +223,119 @@ export default function Gastos() {
       if (data.erro) throw new Error(data.erro);
 
       const mesImportado = paraAdicionar[0]?.mes;
-      setModalExtrato(false);
-      setExtratoResultado(null);
+      fecharModalExtrato();
 
-      // Atualiza quais meses têm dados agora
-      await carregarMeses(false);
+      // Abre no mês importado: o mais recente com aquele nome.
+      const alvo = listarPeriodos(await carregar()).filter(p => MESES[Number(p.slice(5)) - 1] === mesImportado).pop();
+      if (alvo) setPeriodo(alvo);
 
-      // Navega para o mês recém-importado
-      if (mesImportado && mesImportado !== mesSel) {
-        setMesSel(mesImportado); // useEffect dispara carregar()
-      } else {
-        await carregar();
-      }
-
-      showToast(`${data.adicionados} gastos adicionados com sucesso!`);
+      showToast(`${data.adicionados} lançamentos adicionados com sucesso!`);
     } catch (err) {
       showToast("Erro ao confirmar: " + err.message, "error");
     }
     setConfirmando(false);
   }
 
-  const categorias = ["Todas", ...new Set(gastos.map(g => g.categoria).filter(Boolean))].sort();
-  const meios = ["Todos", ...new Set(gastos.map(g => g.meio_pagamento).filter(Boolean))];
+  const periodos = useMemo(() => listarPeriodos(todos), [todos]);
+  const gastos = useMemo(
+    () => todos.filter(g => periodoDe(g) === periodo).sort(maisRecentePrimeiro),
+    [todos, periodo]
+  );
+  const unicos = campo => [...new Set(gastos.map(campo).filter(Boolean))];
 
-  const somenteGastos = gastos.filter(g => (g.natureza || "gasto") === "gasto");
-  const somenteGanhos = gastos.filter(g => g.natureza === "ganho");
+  const busca = semAcento(filtro.busca.trim());
+  const filtrados = gastos.filter(g =>
+    (filtro.natureza === "Tudo" || (filtro.natureza === "Ganhos") === ehGanho(g))
+    && (!filtro.tipos.length || filtro.tipos.includes(ehFixa(g) ? "Fixa" : "Variável"))
+    && (!filtro.contas.length || filtro.contas.includes(contaDe(g)))
+    && (!filtro.categorias.length || filtro.categorias.includes(g.categoria))
+    && (!busca || semAcento(g.descricao).includes(busca)));
 
-  const filtrados = gastos.filter(g => {
-    if (naturezaFiltro === "Gastos" && (g.natureza || "gasto") !== "gasto") return false;
-    if (naturezaFiltro === "Ganhos" && g.natureza !== "ganho") return false;
-    if (tipoFiltro === "Fixa" && g.tipo !== "fixa") return false;
-    if (tipoFiltro === "Variável" && g.tipo !== "variavel") return false;
-    if (catFiltro !== "Todas" && g.categoria !== catFiltro) return false;
-    if (meioFiltro !== "Todos" && g.meio_pagamento !== meioFiltro) return false;
-    return true;
-  });
-
-  const total = filtrados.reduce((s, g) => s + Number(g.valor || 0), 0);
-  const totalGanhos = somenteGanhos.reduce((s, g) => s + Number(g.valor || 0), 0);
-  const gastosNubank = somenteGastos.filter(g => g.meio_pagamento === "Nubank").reduce((s, g) => s + Number(g.valor || 0), 0);
-  const gastosMercadoPago = somenteGastos.filter(g => g.meio_pagamento === "Mercado Pago").reduce((s, g) => s + Number(g.valor || 0), 0);
+  const saidas = somar(filtrados.filter(g => !ehGanho(g)));
+  const entradas = somar(filtrados.filter(ehGanho));
 
   useEffect(() => {
     setCfg({
       title: "Lançamentos",
-      subtitle: `${filtrados.length} lançamentos · ${mesSel}`,
+      subtitle: `${filtrados.length} ${filtrados.length === 1 ? "lançamento" : "lançamentos"}`,
       right: (
         <button onClick={() => setModalExtrato(true)}
           className="flex items-center gap-2 px-4 py-1.5 bg-roxo-700 hover:bg-roxo-600 rounded-lg text-xs font-semibold text-white transition-colors shrink-0">
-          📤 Importar extrato
+          Importar extrato
         </button>
       ),
-      secondRow: (
-        <div className="flex gap-2 overflow-x-auto no-scrollbar">
-          {MESES_ORDEM.map(m => (
-            <button key={m} onClick={() => setMesSel(m)}
-              className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-all shrink-0
-                ${mesSel === m
-                  ? "border-roxo-700 bg-roxo-700/13 text-roxo-400"
-                  : mesesComDados.has(m)
-                    ? "border-cinza-700 text-cinza-200 hover:border-cinza-600"
-                    : "border-cinza-850 text-cinza-350 hover:border-cinza-700 hover:text-cinza-350"
-                }`}>
-              {m.slice(0, 3)}
-            </button>
-          ))}
-        </div>
-      ),
+      secondRow: <SeletorPeriodo opcoes={periodos} valor={periodo} onChange={setPeriodo} rotulo={nomePeriodo} />,
     });
-  }, [filtrados.length, mesSel, mesesComDados]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const FiltroBtn = ({ ativo, onClick, children }) => (
-    <button onClick={onClick}
-      className={`px-3 py-1 rounded-full text-xs border transition-all whitespace-nowrap
-        ${ativo ? "border-roxo-700 bg-roxo-700/13 text-roxo-400" : "border-cinza-700 text-cinza-200 hover:border-cinza-600"}`}>
-      {children}
-    </button>
-  );
+  }, [filtrados.length, periodo, periodos]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="flex flex-col h-full">
-      <div className="flex-1 overflow-y-auto px-6 py-5">
-        {/* Cards */}
-        {(() => {
-          const saldoNubank = totalGanhos - gastosNubank;
-          const cards = [
-            { label: "Ganhos", sub: "Nubank", valor: fmt(totalGanhos), cor: "text-emerald-400", border: "border-emerald-500/20", icon: "💚" },
-            { label: "Gastos", sub: "Nubank", valor: fmt(gastosNubank), cor: "text-violet-400", border: "border-violet-500/20", icon: "💜" },
-            { label: "Fatura", sub: "Mercado Pago", valor: fmt(gastosMercadoPago), cor: "text-yellow-400", border: "border-yellow-500/20", icon: "🟡" },
-            { label: "Saldo", sub: "Nubank", valor: fmt(saldoNubank), cor: saldoNubank >= 0 ? "text-emerald-400" : "text-red-400", border: saldoNubank >= 0 ? "border-emerald-500/20" : "border-red-500/20", icon: saldoNubank >= 0 ? "✅" : "⚠️" },
-          ];
-          return (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
-              {cards.map((c, i) => (
-                <div key={i} className={`bg-cinza-900 border ${c.border} rounded-xl p-3 md:p-4`}>
-                  <div className="text-[10px] text-cinza-350 mb-0.5">{c.icon} {c.label}</div>
-                  <div className="text-[9px] text-cinza-300 mb-2">{c.sub}</div>
-                  <div className={`font-mono text-base md:text-xl font-medium ${c.cor}`}>{c.valor}</div>
-                </div>
-              ))}
-            </div>
-          );
-        })()}
+      <div className="flex-1 overflow-y-auto px-4 md:px-6 py-5">
+        <CardsFinancas resumo={resumir(gastos)} />
 
-        {/* Filtros */}
-        <div className="flex flex-col gap-2 mb-4">
-          <div className="flex gap-2 overflow-x-auto no-scrollbar">
-            {[naturezaFiltro, ...["Todos","Gastos","Ganhos"].filter(f => f !== naturezaFiltro)].map(f => (
-              <FiltroBtn key={f} ativo={naturezaFiltro === f} onClick={() => setNaturezaFiltro(f)}>{f}</FiltroBtn>
-            ))}
-          </div>
-          <div className="flex gap-2 overflow-x-auto no-scrollbar">
-            {[tipoFiltro, ...["Todos","Fixa","Variável"].filter(f => f !== tipoFiltro)].map(f => (
-              <FiltroBtn key={f} ativo={tipoFiltro === f} onClick={() => setTipoFiltro(f)}>{f}</FiltroBtn>
-            ))}
-          </div>
-          <div className="flex gap-2 overflow-x-auto no-scrollbar">
-            {[catFiltro, ...categorias.filter(c => c !== catFiltro)].map(c => (
-              <FiltroBtn key={c} ativo={catFiltro === c} onClick={() => setCatFiltro(c)}>
-                {c !== "Todas" ? (CAT_ABREV[c] || c) : c}
-              </FiltroBtn>
-            ))}
-          </div>
-          <div className="flex gap-2 overflow-x-auto no-scrollbar">
-            {[meioFiltro, ...meios.filter(m => m !== meioFiltro)].map(m => (
-              <FiltroBtn key={m} ativo={meioFiltro === m} onClick={() => setMeioFiltro(m)}>
-                {m === "Nubank" ? "💜 Nubank" : m === "Mercado Pago" ? "🟡 Mercado Pago" : m}
-              </FiltroBtn>
-            ))}
-          </div>
+        <div className="my-5">
+          <FiltroLancamentos filtro={filtro} onChange={setFiltro} total={filtrados.length}
+            contas={unicos(contaDe)} categorias={unicos(g => g.categoria)} />
         </div>
-
-        <div className="text-[10px] text-cinza-350 mb-3">💡 Clique na categoria ou tipo para editar</div>
 
         {loading ? (
           <div className="text-center text-cinza-350 py-10 text-sm">Carregando...</div>
+        ) : erro ? (
+          <div className="text-center py-10 text-sm text-cinza-200">
+            Não consegui carregar seus lançamentos.
+            <button onClick={carregar} className="block mx-auto mt-3 px-4 py-2 rounded-xl border border-cinza-700 text-roxo-400">Tentar de novo</button>
+          </div>
         ) : (
           <div className="bg-cinza-900 border border-cinza-800 rounded-xl overflow-hidden">
-            <div className="hidden md:grid px-4 py-2.5 border-b border-cinza-800 text-[10px] text-cinza-350 tracking-wider"
-              style={{ gridTemplateColumns: "60px 1fr 95px 110px 90px 60px 24px" }}>
-              <span>DATA</span><span>DESCRIÇÃO</span><span>VALOR</span><span>PAGAMENTO</span><span>CATEGORIA</span><span>TIPO</span><span />
+            <div className="hidden lg:grid gap-2 px-4 py-2.5 border-b border-cinza-800 text-xs text-cinza-300"
+              style={{ gridTemplateColumns: "56px minmax(0,1fr) 110px 125px 105px 52px 24px" }}>
+              <span>Data</span><span>Descrição</span><span>Valor</span><span>Conta</span><span>Categoria</span><span>Tipo</span><span />
             </div>
 
             {filtrados.length === 0 ? (
-              <div className="text-center text-cinza-350 py-10 text-sm">Nenhum gasto encontrado ✨</div>
+              <div className="text-center text-cinza-350 py-10 text-sm">{gastos.length ? "Nenhum lançamento com esse filtro" : `Nenhum lançamento em ${nomePeriodo(periodo)}`}</div>
             ) : filtrados.map((g, i) => (
               <div key={g.id}>
                 {/* Desktop */}
-                <div className={`hidden md:grid items-center px-4 py-3 hover:bg-cinza-850 transition-colors gap-2 ${i < filtrados.length - 1 ? "border-b border-cinza-850" : ""}`}
-                  style={{ gridTemplateColumns: "60px 1fr 95px 110px 90px 60px 24px" }}>
+                <div className={`hidden lg:grid items-center px-4 py-3 hover:bg-cinza-850 transition-colors gap-2 ${i < filtrados.length - 1 ? "border-b border-cinza-850" : ""}`}
+                  style={{ gridTemplateColumns: "56px minmax(0,1fr) 110px 125px 105px 52px 24px" }}>
                   <span className="font-mono text-xs text-cinza-200">{g.data}</span>
                   <span className="text-cinza-100 font-medium truncate pr-1 text-sm">{g.descricao}</span>
                   <span className={`font-mono text-xs font-semibold ${g.natureza === "ganho" ? "text-emerald-400" : "text-red-400"}`}>{g.natureza === "ganho" ? "+" : ""}{fmt(g.valor)}</span>
                   <span className="text-xs text-cinza-350 truncate">
-                    {g.meio_pagamento === "Nubank" ? "💜 Nubank" : "🟡 Mercado Pago"}
+                    {iconeConta(contaDe(g))} {contaDe(g)}
                   </span>
-                  <CatCell gasto={g} onUpdate={atualizarCampo} />
-                  <TipoCell gasto={g} onUpdate={atualizarCampo} />
-                  <button onClick={() => excluir(g.id)} className="text-cinza-300 hover:text-red-400 transition-colors text-xs">✕</button>
+                  <CatCell gasto={g} categorias={categorias} onSalvar={salvarCampo} />
+                  <TipoCell gasto={g} onSalvar={salvarCampo} />
+                  <button onClick={() => setExcluindo(g)} aria-label={`Excluir ${g.descricao}`} className="p-2 -m-2 text-cinza-300 hover:text-red-400 transition-colors text-xs">✕</button>
                 </div>
 
                 {/* Mobile */}
-                <div className={`md:hidden px-4 py-3 flex gap-3 items-start hover:bg-cinza-850 transition-colors ${i < filtrados.length - 1 ? "border-b border-cinza-850" : ""}`}>
+                <div className={`lg:hidden px-4 py-3 flex gap-3 items-start hover:bg-cinza-850 transition-colors ${i < filtrados.length - 1 ? "border-b border-cinza-850" : ""}`}>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-sm font-medium text-cinza-100 truncate">{g.descricao}</span>
                       <span className={`font-mono text-sm font-semibold shrink-0 ${g.natureza === "ganho" ? "text-emerald-400" : "text-red-400"}`}>{g.natureza === "ganho" ? "+" : ""}{fmt(g.valor)}</span>
                     </div>
                     <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-                      <span className="font-mono text-[10px] text-cinza-200">{g.data}</span>
-                      <span className="text-[10px] text-cinza-350">{g.meio_pagamento === "Nubank" ? "💜" : "🟡"} {g.meio_pagamento}</span>
-                      <CatCell gasto={g} onUpdate={atualizarCampo} />
-                      <TipoCell gasto={g} onUpdate={atualizarCampo} />
+                      <span className="text-xs text-cinza-200">{g.data}</span>
+                      <span className="text-xs text-cinza-300">{iconeConta(contaDe(g))} {contaDe(g)}</span>
+                      <CatCell gasto={g} categorias={categorias} onSalvar={salvarCampo} />
+                      <TipoCell gasto={g} onSalvar={salvarCampo} />
                     </div>
                   </div>
-                  <button onClick={() => excluir(g.id)} className="text-cinza-300 hover:text-red-400 transition-colors text-xs mt-1">✕</button>
+                  <button onClick={() => setExcluindo(g)} aria-label={`Excluir ${g.descricao}`} className="p-3 -m-3 text-cinza-300 hover:text-red-400 transition-colors text-xs">✕</button>
                 </div>
               </div>
             ))}
 
             {filtrados.length > 0 && (
-              <div className="px-4 py-3 border-t border-cinza-700 flex justify-between items-center">
-                <span className="text-xs text-cinza-350">{filtrados.length} itens</span>
-                <span className={`font-mono text-sm font-semibold ${naturezaFiltro === "Ganhos" ? "text-emerald-400" : "text-red-400"}`}>{fmt(total)}</span>
+              <div className="px-4 py-3.5 border-t border-cinza-700 flex flex-wrap justify-between items-center gap-x-4 gap-y-1 text-sm">
+                <span className="text-xs text-cinza-300">Total da lista</span>
+                <span className="flex flex-wrap gap-x-4 tabular-nums font-semibold">
+                  {entradas > 0 && <span className="text-emerald-400">+{fmt(entradas)}</span>}
+                  {(saidas > 0 || !entradas) && <span className="text-red-400">{fmt(saidas)}</span>}
+                </span>
               </div>
             )}
           </div>
@@ -421,6 +350,20 @@ export default function Gastos() {
           {toast.message}
         </div>
       )}
+
+      <Modal open={!!excluindo} onClose={() => setExcluindo(null)}>
+        {excluindoConteudo && (
+          <div className="bg-cinza-900 border border-cinza-700 rounded-2xl w-full max-w-sm mx-auto p-5">
+            <div className="text-sm font-semibold text-cinza-50">Excluir este lançamento?</div>
+            <div className="text-sm text-cinza-200 mt-2 break-words">{excluindoConteudo.descricao} · {fmt(excluindoConteudo.valor)} · {excluindoConteudo.data}</div>
+            <div className="text-xs text-cinza-300 mt-2">Não dá para desfazer.</div>
+            <div className="flex gap-2.5 mt-5">
+              <button onClick={() => setExcluindo(null)} className="flex-1 py-2.5 rounded-xl text-sm border border-cinza-700 text-cinza-200">Cancelar</button>
+              <button onClick={() => excluir(excluindoConteudo)} className="flex-1 py-2.5 rounded-xl text-sm font-semibold bg-red-500 hover:bg-red-600 text-white">Excluir</button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       {/* Modal extrato */}
       <Modal open={modalExtrato} onClose={fecharModalExtrato}>
@@ -515,12 +458,12 @@ export default function Gastos() {
                                   {isGanho && <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-medium">GANHO</span>}
                                   <span className="text-sm font-medium text-cinza-100 truncate">{t.descricao}</span>
                                 </div>
-                                <div className="text-xs text-cinza-200 mt-0.5">{t.data} · {t.meio_pagamento === "Nubank" ? "💜" : "🟡"} {t.meio_pagamento}</div>
+                                <div className="text-xs text-cinza-200 mt-0.5">{t.data} · {iconeConta(contaDe(t))} {contaDe(t)}</div>
                               </div>
                               <div className="text-right shrink-0">
                                 <div className={`font-mono text-sm font-semibold ${isGanho ? "text-emerald-400" : "text-red-400"}`}>{isGanho ? "+" : ""}{fmt(t.valor)}</div>
                                 <div className="text-[10px] px-1.5 py-0.5 rounded mt-1"
-                                  style={{ background: `${CORES_CAT[t.categoria] || "#6c5fff"}20`, color: CORES_CAT[t.categoria] || "#6c5fff" }}>
+                                  style={{ background: `${corDaCategoria(t.categoria)}20`, color: corDaCategoria(t.categoria) }}>
                                   {t.categoria}
                                 </div>
                               </div>
@@ -547,7 +490,7 @@ export default function Gastos() {
                             </div>
                             <div className="flex-1 min-w-0">
                               <div className="text-sm text-cinza-100 truncate">{t.descricao}</div>
-                              <div className="text-xs text-cinza-200 mt-0.5">{t.data} · {t.meio_pagamento === "Nubank" ? "💜" : "🟡"} {t.meio_pagamento}</div>
+                              <div className="text-xs text-cinza-200 mt-0.5">{t.data} · {iconeConta(contaDe(t))} {contaDe(t)}</div>
                             </div>
                             <span className="font-mono text-sm text-red-400">{fmt(t.valor)}</span>
                           </div>
@@ -563,17 +506,17 @@ export default function Gastos() {
               <div className="px-6 py-4 border-t border-cinza-800 flex items-center justify-between">
                 <div className="text-xs text-cinza-200">
                   {Object.values(selecionadas).filter(v => v).length + Object.values(selecionadasDup).filter(v => v).length} selecionadas ·{" "}
-                  {fmt([
+                  {fmt(somar([
                     ...extratoResultado.novas.filter((_, i) => selecionadas[i]),
                     ...extratoResultado.duplicatas.filter((_, i) => selecionadasDup[i]),
-                  ].reduce((s, t) => s + t.valor, 0))}
+                  ].filter(t => !ehGanho(t))))} em gastos
                 </div>
                 <div className="flex gap-3">
                   <button onClick={() => { setExtratoResultado(null); setSelecionadas({}); setSelecionadasDup({}); setExtratoArquivo(null); setExtratoTexto(""); if (fileRef.current) fileRef.current.value = ""; }}
                     className="px-4 py-2 text-xs text-cinza-200 hover:text-cinza-50 transition-colors">Voltar</button>
                   <button onClick={confirmarExtrato} disabled={confirmando}
                     className="px-5 py-2 bg-roxo-700 hover:bg-roxo-600 disabled:opacity-50 rounded-lg text-xs font-semibold text-white transition-colors">
-                    {confirmando ? "Adicionando..." : `Adicionar ${Object.values(selecionadas).filter(v => v).length} gastos`}
+                    {confirmando ? "Adicionando..." : `Adicionar ${[...Object.values(selecionadas), ...Object.values(selecionadasDup)].filter(Boolean).length}`}
                   </button>
                 </div>
               </div>
