@@ -2,6 +2,10 @@ import { useState, useEffect, useMemo } from "react";
 import { useHeader } from "../contexts/useHeader";
 import SeletorPeriodo from "../components/SeletorPeriodo";
 import CardsFinancas from "../components/CardsFinancas";
+import LinhaDoTempo from "../components/LinhaDoTempo";
+import RelatorioPrevisao, { FaltaCair } from "../components/RelatorioPrevisao";
+import { moverPeriodo } from "../lib/periodo";
+import { lerParcela, MESES_A_FRENTE, preverMes, statusDoPeriodo } from "../lib/previsao";
 import {
   buscarGastos, contaDe, corDaCategoria, ehFixa, ehGanho, fmt, iconeConta, listarPeriodos,
   maisRecentePrimeiro, MESES, nomePeriodo, periodoAtual, periodoDe, resumir, somar,
@@ -250,7 +254,8 @@ function RelatorioMensal({ gastos, mes }) {
 export default function Financeiro() {
   const { setCfg } = useHeader();
   const [visao, setVisao] = useState("mes"); // "mes" | "ano"
-  const [periodo, setPeriodo] = useState(periodoAtual);
+  const [atual, setAtual] = useState(periodoAtual);
+  const [periodo, setPeriodo] = useState(atual);
   const [ano, setAno] = useState(() => periodoAtual().slice(0, 4));
   const [todos, setTodos] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -259,6 +264,23 @@ export default function Financeiro() {
   const periodos = useMemo(() => listarPeriodos(todos), [todos]);
   const anos = useMemo(() => [...new Set(periodos.map(p => p.slice(0, 4)))], [periodos]);
   const gastosMes = useMemo(() => todos.filter(g => periodoDe(g) === periodo), [todos, periodo]);
+  // Relatório de cada mês da linha do tempo: o que passou é real, o que vem é previsão.
+  const meses = useMemo(() => {
+    const lista = [...periodos];
+    for (let i = 1; i <= MESES_A_FRENTE; i++) {
+      const p = moverPeriodo(atual, i);
+      if (!lista.includes(p)) lista.push(p);
+    }
+    return lista.map(p => {
+      if (statusDoPeriodo(p, atual) !== "previsao") {
+        return { periodo: p, valor: fmt(somar(todos.filter(g => periodoDe(g) === p && !ehGanho(g)))) };
+      }
+      const { certo, diaADia } = preverMes(todos, p, atual);
+      return { periodo: p, valor: `~ ${fmt(certo + diaADia)}` };
+    });
+  }, [periodos, todos, atual]);
+  const status = statusDoPeriodo(periodo, atual);
+  const previsao = useMemo(() => (status === "concluido" ? null : preverMes(todos, periodo, atual)), [todos, periodo, atual, status]);
   const gastosAno = useMemo(() => todos.filter(g => periodoDe(g)?.startsWith(ano)), [todos, ano]);
 
   async function carregar() {
@@ -266,8 +288,6 @@ export default function Financeiro() {
       const lista = await buscarGastos();
       setTodos(lista);
       setErro(false);
-      const comDados = lista.map(periodoDe).filter(p => p && p <= periodoAtual()).sort();
-      if (comDados.length) setPeriodo(comDados[comDados.length - 1]);
     } catch {
       setErro(true);
     } finally {
@@ -279,6 +299,18 @@ export default function Financeiro() {
   // mas a regra não distingue isso do caso síncrono.
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { carregar(); }, []);
+
+  // App aberto na virada do mês: a previsão vira atual sem precisar recarregar.
+  useEffect(() => {
+    const conferir = () => {
+      const agora = periodoAtual();
+      if (document.hidden || agora === atual) return;
+      setAtual(agora);
+      setPeriodo(p => (p === atual ? agora : p));
+    };
+    document.addEventListener("visibilitychange", conferir);
+    return () => document.removeEventListener("visibilitychange", conferir);
+  }, [atual]);
 
   useEffect(() => {
     const quantos = (visao === "ano" ? gastosAno : gastosMes).length;
@@ -297,10 +329,10 @@ export default function Financeiro() {
         </div>
       ),
       secondRow: visao === "mes"
-        ? <SeletorPeriodo opcoes={periodos} valor={periodo} onChange={setPeriodo} rotulo={nomePeriodo} />
+        ? null
         : <SeletorPeriodo opcoes={anos} valor={ano} onChange={setAno} rotulo={a => a} />,
     });
-  }, [visao, periodo, periodos, ano, anos, gastosMes, gastosAno]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [visao, ano, anos, gastosMes, gastosAno]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="flex flex-col h-full">
@@ -315,7 +347,20 @@ export default function Financeiro() {
         ) : visao === "ano" ? (
           <RelatorioAnual gastos={gastosAno} />
         ) : (
-          <RelatorioMensal gastos={gastosMes} mes={nomePeriodo(periodo)} />
+          <div className="flex flex-col gap-5">
+            <LinhaDoTempo meses={meses} atual={atual} selecionado={periodo} onChange={setPeriodo} />
+            {status === "previsao" ? (
+              <RelatorioPrevisao periodo={periodo} previsao={previsao} />
+            ) : (
+              <>
+                {status === "atual" && (
+                  <FaltaCair previsao={previsao} gasto={somar(gastosMes.filter(g => !ehGanho(g)))}
+                    dadosAte={gastosMes.filter(g => !lerParcela(g)).sort(maisRecentePrimeiro)[0]?.data} />
+                )}
+                <RelatorioMensal gastos={gastosMes} mes={nomePeriodo(periodo)} />
+              </>
+            )}
+          </div>
         )}
       </div>
     </div>
