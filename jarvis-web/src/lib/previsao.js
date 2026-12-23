@@ -1,6 +1,7 @@
 // Previsão dos próximos meses, calculada na hora a partir dos lançamentos.
-// Nada é gravado: quando o lançamento de verdade entra, ele toma o lugar da previsão.
-import { mesesEntre, periodoDe } from "./periodo.js";
+// Quando o lançamento de verdade entra, ele toma o lugar da previsão. Só o que o
+// usuário muda ou cria fica gravado, na tabela `previsoes` (migration 015).
+import { mesesEntre, moverPeriodo, periodoDe } from "./periodo.js";
 
 export const MESES_A_FRENTE = 6;
 const MESES_DA_MEDIA = 3;
@@ -45,8 +46,9 @@ function ultimosPorGrupo(lista, chave) {
  * @param {object[]} gastos - todos os lançamentos
  * @param {string} alvo - período "AAAA-MM", o atual ou um futuro
  * @param {string} atual - período de hoje
+ * @param {object[]} [planejadas] - linhas da tabela `previsoes`
  */
-export function contasPrevistas(gastos, alvo, atual) {
+export function contasPrevistas(gastos, alvo, atual, planejadas = []) {
   const lista = gastos.filter(ehGasto).filter(g => !ehPagamentoDeFatura(g) && Number(g.valor) > 0)
     .map(g => ({ g, periodo: periodoDe(g), parcela: lerParcela(g) }))
     .filter(x => x.periodo && x.periodo <= alvo);
@@ -68,19 +70,72 @@ export function contasPrevistas(gastos, alvo, atual) {
     const c = g.meio_pagamento || "";
     if (periodo < atual && periodo > (ultimoFechado[c] || "")) ultimoFechado[c] = periodo;
   }
+  const mexidas = new Set(planejadas.map(p => p.id));
   const fixas = ultimosPorGrupo(lista.filter(x => !x.parcela && x.g.tipo === "fixa"), x => chaveDe(x.g.descricao))
+    .filter(({ itens }) => !mexidas.has(idFixa(itens[0].g.descricao)))
     .filter(({ periodo, itens }) => periodo !== alvo && periodo >= (ultimoFechado[itens[0].g.meio_pagamento || ""] || ""))
     .map(({ periodo, itens }) => montar("fixa", itens[0].g.descricao, itens, periodo));
 
-  return [...fixas, ...parcelas].sort((a, b) => b.valor - a.valor);
+  const doMes = lista.filter(x => x.periodo === alvo).map(x => chaveDe(x.g.descricao));
+  const minhas = planejadas
+    .filter(p => p.tipo === "fixa" && apareceEm(p, alvo) && !doMes.some(d => ehOMesmo(p, d)))
+    .map(p => paraConta(p, alvo));
+
+  return [...fixas, ...minhas, ...parcelas].sort((a, b) => b.valor - a.valor);
 }
 
 function montar(tipo, nome, itens, vistoEm, extra) {
   const { g } = itens[0];
   return {
-    id: `${tipo}:${g.id}`, tipo, nome, vistoEm, valor: somar(itens.map(x => x.g)),
+    id: tipo === "fixa" ? idFixa(g.descricao) : `${tipo}:${g.id}`, tipo, nome, vistoEm, valor: somar(itens.map(x => x.g)),
     categoria: g.categoria, meio_pagamento: g.meio_pagamento, dia: String(g.data || "").match(/^\d{1,2}/)?.[0], ...extra,
   };
+}
+
+const idFixa = descricao => `fixa:${chaveDe(descricao)}`;
+
+// ── Contas planejadas (tabela `previsoes`) ──
+
+export function valorInteiro(p, periodo) {
+  const ajuste = p.ajustes?.[periodo];
+  if (ajuste != null) return Number(ajuste);
+  if (p.cortado || (p.inicio && periodo < p.inicio) || (p.fim && periodo > p.fim)) return 0;
+  return Number(p.valor || 0);
+}
+const minhaParte = (valor, p) => Math.round(centavos(valor) / (1 + (p.dividido_com?.length || 0))) / 100;
+export const valorNoMes = (p, periodo) => minhaParte(valorInteiro(p, periodo), p);
+export const economiaDoCorte = p => minhaParte(p.valor, p);
+
+// Zerada só neste mês continua na lista, senão não daria para desfazer.
+const apareceEm = (p, periodo) => valorInteiro(p, periodo) > 0 || (!p.cortado && p.ajustes?.[periodo] != null);
+
+// Conta automática: nome igual. Criada à mão ("Luz"): basta a palavra aparecer no extrato.
+function ehOMesmo(p, descricao) {
+  if (p.id.startsWith("fixa:")) return p.id === `fixa:${descricao}`;
+  return ` ${descricao.replace(/[^A-Z0-9]+/g, " ")} `.includes(` ${chaveDe(p.nome).replace(/[^A-Z0-9]+/g, " ").trim()} `);
+}
+
+const paraConta = (p, periodo) => ({
+  id: p.id, tipo: p.tipo, nome: p.nome, categoria: p.categoria, meio_pagamento: p.conta,
+  dia: p.dia_cobranca, valor: valorNoMes(p, periodo), planejada: p,
+});
+
+/** Linha pronta para gravar a partir de uma conta automática ou já planejada. */
+export function paraPlanejada(c) {
+  return c.planejada || {
+    id: c.id, tipo: "fixa", nome: c.nome, categoria: c.categoria || null, conta: c.meio_pagamento || null, valor: c.valor,
+    inicio: null, fim: null, ajustes: {}, dia_cobranca: Number(c.dia) || null, dividido_com: [], cortado: false, valor_antes: null, nota: null,
+  };
+}
+
+/** Muda o valor só em `periodo` ou dele em diante, sem mexer nos meses antes dele. */
+export function mudarValor(p, periodo, valor, soNesteMes, atual) {
+  if (soNesteMes) return { ...p, ajustes: { ...p.ajustes, [periodo]: valor } };
+  const ajustes = Object.fromEntries(Object.entries(p.ajustes || {}).filter(([m]) => m < periodo));
+  for (let m = atual; m < periodo; m = moverPeriodo(m, 1)) {
+    if ((!p.inicio || m >= p.inicio) && ajustes[m] == null) ajustes[m] = valorInteiro(p, m);
+  }
+  return { ...p, valor, ajustes, valor_antes: valor < Number(p.valor) ? Number(p.valor) : null };
 }
 
 // Média dos últimos meses fechados que têm lançamento, para o que não se repete igual.
@@ -93,8 +148,21 @@ export function medias(gastos, atual) {
 }
 const ehDiaADia = g => ehGasto(g) && g.tipo !== "fixa" && !lerParcela(g) && !ehPagamentoDeFatura(g);
 
-export function preverMes(gastos, alvo, atual) {
-  const contas = contasPrevistas(gastos, alvo, atual);
+// Com orçamento, o que já foi gasto na categoria consome o orçamento dela; gasto em
+// categoria sem orçamento soma por fora. Sem nenhum orçamento, vale a média.
+function preverDiaADia(planos, compras, media) {
+  if (!planos.length) return Math.max(media, somar(compras));
+  const porCategoria = new Map();
+  const de = c => porCategoria.get(c) || porCategoria.set(c, { plano: 0, gasto: 0 }).get(c);
+  for (const p of planos) de(p.categoria || "").plano += centavos(p.valor);
+  for (const g of compras) de(g.categoria || "").gasto += centavos(g.valor);
+  return [...porCategoria.values()].reduce((s, { plano, gasto }) => s + Math.max(plano, gasto), 0) / 100;
+}
+
+export function preverMes(gastos, alvo, atual, planejadas = []) {
+  const contas = contasPrevistas(gastos, alvo, atual, planejadas);
+  const orcamentos = planejadas.filter(p => p.tipo === "orcamento" && apareceEm(p, alvo)).map(p => paraConta(p, alvo))
+    .sort((a, b) => b.valor - a.valor);
   const lancados = gastos.filter(g => periodoDe(g) === alvo);
   const doMes = lancados.filter(g => ehGasto(g) && !ehPagamentoDeFatura(g));
   const total = tipo => somar(contas.filter(c => c.tipo === tipo));
@@ -102,12 +170,20 @@ export function preverMes(gastos, alvo, atual) {
 
   const parcelas = somar([{ valor: total("parcela") }, ...doMes.filter(lerParcela)]);
   const fixas = somar([{ valor: total("fixa") }, ...doMes.filter(g => !lerParcela(g) && g.tipo === "fixa")]);
-  // O que já foi lançado conta; a média só completa o que falta.
-  const diaADia = Math.max(media.diaADia, somar(doMes.filter(ehDiaADia)));
+  // O que já foi lançado conta; o orçamento ou a média só completa o que falta.
+  const diaADia = preverDiaADia(orcamentos, doMes.filter(ehDiaADia), media.diaADia);
   const ganhos = Math.max(media.ganhos, somar(lancados.filter(g => !ehGasto(g))));
   const certo = somar([{ valor: fixas }, { valor: parcelas }]);
   return {
-    contas, lancados, fixas, parcelas, certo, diaADia, ganhos, mesesDaMedia: media.meses, falta: somar(contas),
+    contas, orcamentos, lancados, fixas, parcelas, certo, diaADia, ganhos, mesesDaMedia: media.meses, falta: somar(contas),
     sobra: somar([{ valor: ganhos }, { valor: -certo }, { valor: -diaADia }]),
   };
+}
+
+/** "1.234,56", "74,90" e "74.90" viram número; nulo se não der para ler. */
+export function lerValor(texto) {
+  let s = String(texto ?? "").replace(/R\$|\s/g, "");
+  if (s.includes(",")) s = s.replace(/\./g, "").replace(",", ".");
+  else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, "");
+  return /^\d+(\.\d+)?$/.test(s) ? centavos(s) / 100 : null;
 }

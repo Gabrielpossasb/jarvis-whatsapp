@@ -1,39 +1,45 @@
 import { contaDe, corDaCategoria, ehGanho, fmt, somar } from "../lib/financas";
 import { nomePeriodo } from "../lib/periodo";
-import { ehPagamentoDeFatura, lerParcela } from "../lib/previsao";
+import { economiaDoCorte, ehPagamentoDeFatura, lerParcela } from "../lib/previsao";
 
-function Linha({ nome, detalhe, categoria, conta, valor, lancado }) {
+function Linha({ nome, detalhe, categoria, conta, valor, lancado, onAbrir }) {
+  const Caixa = onAbrir ? "button" : "div";
   return (
-    <div className="flex items-center gap-3 px-4 py-3 border-t border-cinza-850">
+    <Caixa onClick={onAbrir} className={`w-full text-left flex items-center gap-3 px-4 py-3 border-t border-cinza-850 ${onAbrir ? "hover:bg-cinza-850 transition-colors" : ""}`}>
       <div className="flex-1 min-w-0">
         <div className="text-sm font-medium text-cinza-100 break-words">
           {nome}{detalhe && <span className="text-xs font-normal text-cinza-300 whitespace-nowrap"> · {detalhe}</span>}
         </div>
         <div className="text-xs text-cinza-300 mt-0.5">
-          <span style={{ color: corDaCategoria(categoria) }}>{categoria || "Sem categoria"}</span> · {conta}
+          <span style={{ color: corDaCategoria(categoria) }}>{categoria || "Sem categoria"}</span>{conta && ` · ${conta}`}
           {lancado && <span className="text-emerald-400"> · já lançado</span>}
         </div>
       </div>
       <span className="shrink-0 text-sm font-semibold text-cinza-50 tabular-nums">{fmt(valor)}</span>
-    </div>
+      {onAbrir && <span aria-hidden="true" className="-ml-1 text-cinza-300">›</span>}
+    </Caixa>
   );
 }
 
-function Grupo({ titulo, linhas }) {
-  if (!linhas.length) return null;
+function Grupo({ titulo, linhas, onAdicionar }) {
+  if (!linhas.length && !onAdicionar) return null;
   return (
     <div className="bg-cinza-900 border border-cinza-800 rounded-2xl overflow-hidden">
       <div className="flex justify-between gap-3 px-4 py-3 text-sm font-semibold text-cinza-50">
         <span>{titulo}</span><span className="tabular-nums">{fmt(somar(linhas))}</span>
       </div>
       {linhas.map(l => <Linha key={l.id} {...l} />)}
+      {onAdicionar && <button onClick={onAdicionar} className="w-full text-left px-4 py-3 border-t border-cinza-850 text-sm text-roxo-400 hover:bg-cinza-850">+ Adicionar</button>}
     </div>
   );
 }
 
-const daPrevista = c => ({
-  id: c.id, nome: c.nome, valor: c.valor, categoria: c.categoria, conta: contaDe(c),
-  detalhe: c.tipo === "parcela" ? `${c.numero} de ${c.total}` : c.dia && `dia ${Number(c.dia)}`,
+const daPrevista = edicao => c => ({
+  id: c.id, nome: c.nome, valor: c.valor, categoria: c.categoria, conta: c.meio_pagamento,
+  detalhe: c.tipo === "parcela" ? `${c.numero} de ${c.total}`
+    : [c.dia && `dia ${Number(c.dia)}`, c.planejada?.dividido_com?.length > 0 && `÷ ${c.planejada.dividido_com.length + 1}`].filter(Boolean).join(" · "),
+  // Parcela já foi contratada: não dá para editar nem cortar.
+  onAbrir: edicao && c.tipo !== "parcela" ? () => edicao.abrir(c) : undefined,
 });
 const doLancado = g => {
   const p = lerParcela(g);
@@ -42,7 +48,7 @@ const doLancado = g => {
 const maiorPrimeiro = (a, b) => b.valor - a.valor;
 
 /** O que ainda falta cair no mês atual, separado do que já foi gasto. */
-export function FaltaCair({ previsao, gasto, dadosAte }) {
+export function FaltaCair({ previsao, gasto, dadosAte, edicao }) {
   return (
     <div className="flex flex-col gap-3">
       <div className="bg-cinza-900 border border-cinza-800 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
@@ -53,7 +59,7 @@ export function FaltaCair({ previsao, gasto, dadosAte }) {
           </div>
         ))}
       </div>
-      <Grupo titulo="Ainda deve cair este mês" linhas={previsao.contas.map(daPrevista)} />
+      <Grupo titulo="Ainda deve cair este mês" linhas={previsao.contas.map(daPrevista(edicao))} />
     </div>
   );
 }
@@ -63,16 +69,19 @@ export function FaltaCair({ previsao, gasto, dadosAte }) {
  *
  * @param {string} periodo
  * @param {object} previsao - saída de `preverMes` (lib/previsao.js)
+ * @param {object|null} edicao - ações de `PrevisaoEditavel`, ou null para só leitura
  */
-export default function RelatorioPrevisao({ periodo, previsao: p }) {
+export default function RelatorioPrevisao({ periodo, previsao: p, edicao }) {
   const gastos = p.lancados.filter(g => !ehGanho(g) && !ehPagamentoDeFatura(g));
-  const juntar = (tipo, filtro) => [...p.contas.filter(c => c.tipo === tipo).map(daPrevista), ...gastos.filter(filtro).map(doLancado)].sort(maiorPrimeiro);
+  const juntar = (tipo, filtro) => [...p.contas.filter(c => c.tipo === tipo).map(daPrevista(edicao)), ...gastos.filter(filtro).map(doLancado)].sort(maiorPrimeiro);
   const fixas = juntar("fixa", g => !lerParcela(g) && g.tipo === "fixa");
   const parcelas = juntar("parcela", lerParcela);
   const compras = gastos.filter(g => !lerParcela(g) && g.tipo !== "fixa").map(doLancado).sort(maiorPrimeiro);
   const media = p.mesesDaMedia === 1 ? "como no último mês fechado" : `média de ${p.mesesDaMedia} meses fechados`;
+  const planejado = p.orcamentos.length > 0;
+  const cortes = edicao?.cortes || [];
 
-  if (!p.certo && !p.mesesDaMedia && !gastos.length) {
+  if (!edicao && !p.certo && !p.mesesDaMedia && !gastos.length) {
     return <div className="text-center text-cinza-300 py-10 text-sm">Ainda não há lançamentos para prever {nomePeriodo(periodo)}.</div>;
   }
 
@@ -89,25 +98,39 @@ export default function RelatorioPrevisao({ periodo, previsao: p }) {
         </div>
         {p.mesesDaMedia > 0 && (
           <div className="bg-cinza-900 border border-dashed border-cinza-700 rounded-2xl p-4 sm:p-5">
-            <div className="text-xs text-cinza-200">Se o mês for parecido com os últimos, {p.sobra < 0 ? "faltam" : "sobram"}</div>
+            <div className="text-xs text-cinza-200">{planejado ? "Ganhando como nos últimos meses" : "Se o mês for parecido com os últimos"}, {p.sobra < 0 ? "faltam" : "sobram"}</div>
             <div className={`text-2xl font-semibold tabular-nums mt-1.5 ${p.sobra < 0 ? "text-red-400" : "text-emerald-400"}`}>{fmt(Math.abs(p.sobra))}</div>
             <div className="flex flex-col gap-1.5 mt-4 text-sm">
               <div className="flex justify-between text-cinza-200"><span>Ganhos</span><span className="tabular-nums">{fmt(p.ganhos)}</span></div>
               <div className="flex justify-between text-cinza-200"><span>Contas certas</span><span className="tabular-nums">− {fmt(p.certo)}</span></div>
               <div className="flex justify-between text-cinza-200"><span>Compras do dia a dia</span><span className="tabular-nums">− {fmt(p.diaADia)}</span></div>
             </div>
-            <div className="text-[11px] text-cinza-300 mt-3">Ganhos e dia a dia são estimativa: {media}.</div>
+            <div className="text-[11px] text-cinza-300 mt-3">{planejado ? `Ganhos são estimativa: ${media}. O dia a dia é o que você planejou.` : `Ganhos e dia a dia são estimativa: ${media}.`}</div>
           </div>
         )}
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-        <Grupo titulo="Contas fixas" linhas={fixas} />
-        <Grupo titulo="Parcelas" linhas={parcelas} />
+        <Grupo titulo="Contas fixas" linhas={fixas} onAdicionar={edicao && (() => edicao.nova("fixa"))} />
+        <div className="flex flex-col gap-4">
+          <Grupo titulo="Dia a dia planejado" linhas={p.orcamentos.map(daPrevista(edicao))} onAdicionar={edicao && (() => edicao.nova("orcamento"))} />
+          <Grupo titulo="Parcelas" linhas={parcelas} />
+        </div>
       </div>
       <Grupo titulo="Compras já lançadas neste mês" linhas={compras} />
+      {cortes.length > 0 && (
+        <div className="bg-cinza-900 border border-cinza-800 rounded-2xl p-4">
+          <div className="text-sm text-cinza-50">Você já cortou <b className="text-emerald-400 tabular-nums">{fmt(somar(cortes.map(c => ({ valor: economiaDoCorte(c) }))))}</b> por mês</div>
+          <div className="flex flex-wrap gap-2 mt-3">
+            {cortes.map(c => (
+              <button key={c.id} onClick={() => edicao.abrir({ planejada: c })} className="px-3 py-2 rounded-xl border border-cinza-700 text-sm text-cinza-100 hover:border-cinza-600">
+                {c.nome} <span className="text-cinza-300 tabular-nums">{fmt(economiaDoCorte(c))}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <p className="text-xs text-cinza-300">
-        A previsão repete os lançamentos marcados como Fixa e as parcelas que faltam. Conta que ainda não apareceu num extrato não entra.
-        Se algo não vai se repetir, troque o tipo para Variável em Lançamentos.
+        A previsão repete os lançamentos marcados como Fixa e as parcelas que faltam{edicao ? ", junto com o que você planejou. Toque numa conta para mudar, dividir ou cortar." : ". Conta que ainda não apareceu num extrato não entra."}
       </p>
     </div>
   );

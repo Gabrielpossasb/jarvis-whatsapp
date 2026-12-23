@@ -3,8 +3,10 @@ import { useHeader } from "../contexts/useHeader";
 import SeletorPeriodo from "../components/SeletorPeriodo";
 import CardsFinancas from "../components/CardsFinancas";
 import LinhaDoTempo from "../components/LinhaDoTempo";
+import PrevisaoEditavel from "../components/PrevisaoEditavel";
 import RelatorioPrevisao, { FaltaCair } from "../components/RelatorioPrevisao";
 import { moverPeriodo } from "../lib/periodo";
+import { usePrevisoes } from "../lib/usePrevisoes";
 import { lerParcela, MESES_A_FRENTE, preverMes, statusDoPeriodo } from "../lib/previsao";
 import {
   buscarGastos, contaDe, corDaCategoria, ehFixa, ehGanho, fmt, iconeConta, listarPeriodos,
@@ -260,6 +262,15 @@ export default function Financeiro() {
   const [todos, setTodos] = useState([]);
   const [loading, setLoading] = useState(true);
   const [erro, setErro] = useState(false);
+  const [aviso, setAviso] = useState(null);
+  const previsoes = usePrevisoes(setAviso);
+  const { planejadas } = previsoes;
+
+  useEffect(() => {
+    if (!aviso) return;
+    const t = setTimeout(() => setAviso(null), 4000);
+    return () => clearTimeout(t);
+  }, [aviso]);
 
   const periodos = useMemo(() => listarPeriodos(todos), [todos]);
   const anos = useMemo(() => [...new Set(periodos.map(p => p.slice(0, 4)))], [periodos]);
@@ -275,12 +286,12 @@ export default function Financeiro() {
       if (statusDoPeriodo(p, atual) !== "previsao") {
         return { periodo: p, valor: fmt(somar(todos.filter(g => periodoDe(g) === p && !ehGanho(g)))) };
       }
-      const { certo, diaADia } = preverMes(todos, p, atual);
+      const { certo, diaADia } = preverMes(todos, p, atual, planejadas);
       return { periodo: p, valor: `~ ${fmt(certo + diaADia)}` };
     });
-  }, [periodos, todos, atual]);
+  }, [periodos, todos, atual, planejadas]);
   const status = statusDoPeriodo(periodo, atual);
-  const previsao = useMemo(() => (status === "concluido" ? null : preverMes(todos, periodo, atual)), [todos, periodo, atual, status]);
+  const previsao = useMemo(() => (status === "concluido" ? null : preverMes(todos, periodo, atual, planejadas)), [todos, periodo, atual, status, planejadas]);
   const gastosAno = useMemo(() => todos.filter(g => periodoDe(g)?.startsWith(ano)), [todos, ano]);
 
   async function carregar() {
@@ -349,20 +360,21 @@ export default function Financeiro() {
         ) : (
           <div className="flex flex-col gap-5">
             <LinhaDoTempo meses={meses} atual={atual} selecionado={periodo} onChange={setPeriodo} />
-            {status === "previsao" ? (
-              <RelatorioPrevisao periodo={periodo} previsao={previsao} />
-            ) : (
-              <>
-                {status === "atual" && (
-                  <FaltaCair previsao={previsao} gasto={somar(gastosMes.filter(g => !ehGanho(g)))}
+            {status !== "concluido" && (
+              <PrevisaoEditavel previsoes={previsoes} periodo={periodo} atual={atual}>
+                {edicao => status === "previsao" ? <RelatorioPrevisao periodo={periodo} previsao={previsao} edicao={edicao} /> : (
+                  <FaltaCair previsao={previsao} edicao={edicao} gasto={somar(gastosMes.filter(g => !ehGanho(g)))}
                     dadosAte={gastosMes.filter(g => !lerParcela(g)).sort(maisRecentePrimeiro)[0]?.data} />
                 )}
-                <RelatorioMensal gastos={gastosMes} mes={nomePeriodo(periodo)} />
-              </>
+              </PrevisaoEditavel>
             )}
+            {status !== "previsao" && <RelatorioMensal gastos={gastosMes} mes={nomePeriodo(periodo)} />}
           </div>
         )}
       </div>
+      {aviso && (
+        <div role="alert" className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] w-max max-w-[90vw] px-4 py-3 rounded-xl text-sm text-white bg-red-500 animate-fade-in">{aviso}</div>
+      )}
     </div>
   );
 }

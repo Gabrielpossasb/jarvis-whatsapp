@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { maisRecentePrimeiro, MESES, mesesEntre, moverPeriodo } from "./periodo.js";
-import { contasPrevistas, ehPagamentoDeFatura, lerParcela, preverMes, statusDoPeriodo } from "./previsao.js";
+import {
+  contasPrevistas, economiaDoCorte, ehPagamentoDeFatura, lerParcela, lerValor, mudarValor, paraPlanejada, preverMes, statusDoPeriodo, valorNoMes,
+} from "./previsao.js";
 
 let id = 0;
 const g = (periodo, descricao, valor, extra = {}) => ({
@@ -92,4 +94,62 @@ test("ordena por data com fatura de dois meses e parcela antiga", () => {
   assert.deepEqual(ordem("Dezembro", ["21/mai", "05/dez", "28/nov", "22/mar"]), ["05/dez", "28/nov", "21/mai", "22/mar"]);
   assert.deepEqual(ordem("Janeiro", ["28/dez", "03/jan", "17/jul"]), ["03/jan", "28/dez", "17/jul"]);
   assert.deepEqual(ordem("Dezembro", ["02/jan", "30/dez"]), ["02/jan", "30/dez"]);
+});
+
+// ── Contas planejadas ──
+const plano = (nome, valor, extra = {}) => ({
+  id: "x-" + nome, tipo: "fixa", nome, categoria: "Casa", conta: null, valor, inicio: null, fim: null, ajustes: {}, dividido_com: [], cortado: false, ...extra,
+});
+
+test("dividir conta só a minha parte, em centavos", () => {
+  assert.equal(valorNoMes(plano("Spotify", 31.9, { dividido_com: ["Fulano", "Beltrano"] }), "2027-01"), 10.63);
+});
+
+test("começo, fim e valor de um mês só", () => {
+  const luz = plano("Luz", 300, { inicio: "2027-02", fim: "2027-04", ajustes: { "2027-03": 250 } });
+  assert.deepEqual(["2027-01", "2027-02", "2027-03", "2027-04", "2027-05"].map(m => valorNoMes(luz, m)), [0, 300, 250, 300, 0]);
+});
+
+test("cortar tira da previsão, mas guarda a economia e a última cobrança", () => {
+  const prime = plano("Prime", 19.9, { cortado: true, ajustes: { "2027-01": 19.9 } });
+  assert.deepEqual([valorNoMes(prime, "2027-01"), valorNoMes(prime, "2027-02"), economiaDoCorte(prime)], [19.9, 0, 19.9]);
+  assert.equal(preverMes([], "2027-02", "2026-12", [prime]).certo, 0);
+});
+
+test("conta mexida substitui a automática em vez de somar", () => {
+  const l = [g("2026-12", "Spotify", 31.9)];
+  const auto = contasPrevistas(l, "2027-01", "2026-12")[0];
+  const minha = { ...paraPlanejada(auto), dividido_com: ["Fulano"] };
+  assert.equal(minha.id, "fixa:SPOTIFY");
+  assert.equal(preverMes(l, "2027-01", "2026-12", [minha]).fixas, 15.95);
+  assert.equal(preverMes(l, "2027-01", "2026-12", [{ ...minha, cortado: true }]).fixas, 0);
+});
+
+test("quando a conta planejada cai no extrato, sai da previsão", () => {
+  const luz = plano("Luz", 300), l = [g("2027-01", "CONTA DE LUZ", 380), g("2027-01", "LUZIA MODAS", 10)];
+  const p = preverMes(l, "2027-01", "2027-01", [luz]);
+  assert.deepEqual([p.falta, p.fixas], [0, 390]);
+  assert.equal(preverMes(l.slice(1), "2027-01", "2027-01", [luz]).falta, 300);
+});
+
+test("mudar o valor daqui para frente não mexe nos meses antes", () => {
+  const p = mudarValor(plano("Assinatura", 120, { ajustes: { "2027-03": 1 } }), "2027-02", 60.5, false, "2026-12");
+  assert.deepEqual(["2026-12", "2027-01", "2027-02", "2027-03"].map(m => valorNoMes(p, m)), [120, 120, 60.5, 60.5]);
+  assert.equal(p.valor_antes, 120);
+  const so = mudarValor(plano("Luz", 300), "2027-02", 0, true, "2026-12");
+  assert.deepEqual([valorNoMes(so, "2027-02"), valorNoMes(so, "2027-03")], [0, 300]);
+  assert.equal(contasPrevistas([], "2027-02", "2026-12", [so]).length, 1);
+});
+
+test("orçamento toma o lugar da média e é consumido pelo que já foi gasto", () => {
+  const v = { tipo: "variavel" }, o = (nome, valor, categoria) => plano(nome, valor, { tipo: "orcamento", categoria });
+  const planos = [o("Mercado", 300, "Alimentação"), o("Combustível", 200, "Moto"), o("Peças", 50, "Moto")];
+  const passado = g("2026-11", "X", 5000, v);
+  assert.equal(preverMes([passado], "2027-01", "2026-12", planos).diaADia, 550);
+  const l = [passado, g("2027-01", "ATACADAO", 390.5, { ...v, categoria: "Alimentação" }), g("2027-01", "POSTO", 40, { ...v, categoria: "Moto" }), g("2027-01", "AMAZON", 26.1, { ...v, categoria: "Compras" })];
+  assert.equal(preverMes(l, "2027-01", "2026-12", planos).diaADia, 666.6);
+});
+
+test("lê valor digitado do jeito brasileiro", () => {
+  assert.deepEqual(["1.234,56", "60,50", "60.50", "1.500", "R$ 300", "0", "", "abc", "-5", "1,2,3"].map(lerValor), [1234.56, 60.5, 60.5, 1500, 300, 0, null, null, null, null]);
 });
