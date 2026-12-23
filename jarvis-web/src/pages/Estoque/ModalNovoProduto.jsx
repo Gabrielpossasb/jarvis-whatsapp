@@ -98,13 +98,13 @@ export default function ModalNovoProduto({ open, onClose, onCriar, showToast }) 
           </button>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 flex flex-col gap-4">
+        <div className="flex-1 min-h-0 overflow-y-auto px-5 py-5 flex flex-col gap-6">
           <div className="flex gap-3 items-start">
             <div className="shrink-0 flex flex-col items-center gap-1.5">
               <div className="w-20 h-20 rounded-xl bg-cinza-850 border border-cinza-700 flex items-center justify-center overflow-hidden">
                 <IconeProduto p={{ emoji, icone_url: iconeUrl }} size={44} />
               </div>
-              <label className={`text-[9px] font-medium cursor-pointer transition-colors
+              <label className={`text-xs font-medium cursor-pointer transition-colors
                 ${enviandoIcone ? "text-cinza-350" : "text-roxo-400 hover:text-roxo-300"}`}>
                 {enviandoIcone ? "Enviando..." : "📷 Imagem"}
                 <input type="file" accept="image/*" className="hidden" disabled={enviandoIcone}
@@ -112,30 +112,30 @@ export default function ModalNovoProduto({ open, onClose, onCriar, showToast }) 
               </label>
               {iconeUrl && !enviandoIcone && (
                 <button type="button" onClick={() => setIconeUrl("")}
-                  className="text-[9px] text-cinza-350 hover:text-red-400 transition-colors">
+                  className="text-xs text-cinza-350 hover:text-red-400 transition-colors">
                   remover
                 </button>
               )}
             </div>
-            <div className="flex-1 flex flex-col gap-3">
+            <div className="flex-1 min-w-0 flex flex-col gap-5">
               <div>
-                <label className="text-[10px] text-cinza-200 uppercase tracking-wider">Nome</label>
+                <label className="text-xs text-cinza-200">Nome</label>
                 <input type="text" value={nome} onChange={e => setNome(e.target.value)}
                   placeholder="Ex: Morango" autoFocus
-                  className="mt-1.5 w-full bg-cinza-850 border border-cinza-700 rounded-lg px-3 py-2.5 text-sm text-cinza-50 placeholder-cinza-350 outline-none focus:border-roxo-700 transition-colors" />
+                  className="mt-2 w-full bg-cinza-850 border border-cinza-700 rounded-lg px-3 py-2.5 text-sm text-cinza-50 placeholder-cinza-350 outline-none focus:border-roxo-700 transition-colors" />
               </div>
               <div>
-                <label className="text-[10px] text-cinza-200 uppercase tracking-wider">Emoji (se não tiver imagem)</label>
+                <label className="text-xs text-cinza-200">Emoji (se não tiver imagem)</label>
                 <input type="text" value={emoji} onChange={e => setEmoji(e.target.value)}
                   placeholder={EMOJI_PADRAO} maxLength={4}
-                  className="mt-1.5 w-20 text-center bg-cinza-850 border border-cinza-700 rounded-lg px-2 py-2 text-base outline-none focus:border-roxo-700 transition-colors" />
+                  className="mt-2 w-20 text-center bg-cinza-850 border border-cinza-700 rounded-lg px-2 py-2 text-base outline-none focus:border-roxo-700 transition-colors" />
               </div>
             </div>
           </div>
 
           <div>
-            <label className="text-[10px] text-cinza-200 uppercase tracking-wider">Categoria</label>
-            <div className="mt-1.5 flex flex-wrap gap-1.5">
+            <label className="text-xs text-cinza-200">Categoria</label>
+            <div className="mt-2 flex flex-wrap gap-1.5">
               {CATEGORIAS.map(c => (
                 <button key={c} type="button" onClick={() => setCategoria(c)}
                   className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium border transition-all
@@ -149,8 +149,8 @@ export default function ModalNovoProduto({ open, onClose, onCriar, showToast }) 
           </div>
 
           <div>
-            <label className="text-[10px] text-cinza-200 uppercase tracking-wider">Unidade</label>
-            <div className="mt-1.5 flex gap-2">
+            <label className="text-xs text-cinza-200">Unidade</label>
+            <div className="mt-2 flex gap-2">
               {["kg", "un"].map(u => (
                 <button key={u} type="button" onClick={() => setUnidade(u)}
                   className={`flex-1 py-2 rounded-lg text-xs font-semibold border transition-all
@@ -163,35 +163,35 @@ export default function ModalNovoProduto({ open, onClose, onCriar, showToast }) 
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-4 items-end">
             <div>
-              <label className="text-[10px] text-cinza-200 uppercase tracking-wider">
+              <label className="text-xs text-cinza-200">
                 Mínimo — Freezer ({unidade})
               </label>
               <input type="number" inputMode="decimal" min="0" step="0.5"
                 value={min} onChange={e => setMin(e.target.value)}
                 placeholder="0"
-                className="mt-1.5 w-full bg-cinza-850 border border-cinza-700 rounded-lg px-3 py-2.5 text-sm text-cinza-50 placeholder-cinza-350 outline-none focus:border-roxo-700 transition-colors" />
+                className="mt-2 w-full bg-cinza-850 border border-cinza-700 rounded-lg px-3 py-2.5 text-sm text-cinza-50 placeholder-cinza-350 outline-none focus:border-roxo-700 transition-colors" />
             </div>
             <div>
-              <label className="text-[10px] text-cinza-200 uppercase tracking-wider">
+              <label className="text-xs text-cinza-200">
                 Mínimo — Câmara fria ({unidade})
               </label>
               <input type="number" inputMode="decimal" min="0" step="0.5"
                 value={minCamara} onChange={e => setMinCamara(e.target.value)}
                 placeholder="0"
-                className="mt-1.5 w-full bg-cinza-850 border border-cinza-700 rounded-lg px-3 py-2.5 text-sm text-cinza-50 placeholder-cinza-350 outline-none focus:border-roxo-700 transition-colors" />
+                className="mt-2 w-full bg-cinza-850 border border-cinza-700 rounded-lg px-3 py-2.5 text-sm text-cinza-50 placeholder-cinza-350 outline-none focus:border-roxo-700 transition-colors" />
             </div>
           </div>
 
           <div>
-            <label className="text-[10px] text-cinza-200 uppercase tracking-wider">
+            <label className="text-xs text-cinza-200">
               Preço de venda (R$/{unidade})
             </label>
             <input type="number" inputMode="decimal" min="0" step="0.01"
               value={preco} onChange={e => setPreco(e.target.value)}
               placeholder="Não definido"
-              className="mt-1.5 w-full bg-cinza-850 border border-cinza-700 rounded-lg px-3 py-2.5 text-sm text-cinza-50 placeholder-cinza-350 outline-none focus:border-roxo-700 transition-colors" />
+              className="mt-2 w-full bg-cinza-850 border border-cinza-700 rounded-lg px-3 py-2.5 text-sm text-cinza-50 placeholder-cinza-350 outline-none focus:border-roxo-700 transition-colors" />
           </div>
         </div>
 

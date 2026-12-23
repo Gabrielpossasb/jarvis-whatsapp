@@ -37,7 +37,7 @@ export function calcLucro(produto) {
   return { lucro, margem: venda > 0 ? (lucro / venda) * 100 : null, venda, compra };
 }
 
-// Estoque somado dos dois locais — a aba Tabela mostra a posição geral do
+// Estoque somado dos dois locais — a aba Produtos mostra a posição geral do
 // produto, não a de um local (a separação freezer/câmara é operacional, o
 // capital parado é o total).
 export const estoqueGeral = p =>
@@ -75,16 +75,39 @@ export const fmtData = s =>
 export const fmtFalta = v =>
   Number(v).toLocaleString("pt-BR", { minimumFractionDigits: v % 1 === 0 ? 0 : 1, maximumFractionDigits: 1 });
 
-// Monta o texto "o que falta pra bater o mínimo", pronto pra colar no
-// WhatsApp (pedido pra quem vai trazer da câmara fria) — agrupado por
+// Quanto falta no freezer, e quanto comprar para a câmara repor o freezer e
+// ainda ficar no mínimo dela.
+const arred = v => Math.max(0, Math.round(v * 100) / 100);
+export function faltas(p) {
+  const freezer = arred(Number(p.estoque_minimo || 0) - Number(p.estoque_atual || 0));
+  const comprar = arred(Number(p.estoque_minimo_camara || 0) + freezer - Number(p.estoque_atual_camara || 0));
+  return { freezer, comprar };
+}
+
+// O que o sabor precisa no local ("freezer" | "camara_fria"), uma ação só, ou
+// null quando está tudo certo. Recebe o produto original, não a visão do local.
+// Câmara negativa é entrada que faltou lançar, não falta de produto.
+export function pendencia(p, local) {
+  const camara = Number(p.estoque_atual_camara || 0);
+  const { freezer, comprar } = faltas(p);
+  if (local === "freezer") {
+    if (freezer === 0) return null;
+    if (camara > 0) return { acao: "transferir", quantidade: Math.min(freezer, camara) };
+  }
+  if (camara < 0) return { acao: "entrada", quantidade: -camara };
+  return comprar > 0 ? { acao: "comprar", quantidade: comprar } : null;
+}
+
+// Monta o texto do pedido, pronto pra colar no WhatsApp, agrupado por
 // categoria, com *negrito* (sintaxe do WhatsApp) no título de cada grupo.
 // Sem emoji: pedido explícito do Gabriel. Usado por ModalFaltantes.
-export function gerarTextoFaltantes(produtos) {
+// `qual`: "freezer" (trazer da câmara) ou "comprar" (fornecedor).
+export function gerarTextoFaltantes(produtos, qual) {
   const faltantes = produtos
-    .filter(p => Number(p.estoque_atual) < Number(p.estoque_minimo))
-    .map(p => ({ ...p, falta: Number(p.estoque_minimo) - Number(p.estoque_atual) }));
+    .map(p => ({ ...p, falta: faltas(p)[qual] }))
+    .filter(p => p.falta > 0);
 
-  if (faltantes.length === 0) return "Nada abaixo do mínimo agora 🎉";
+  if (faltantes.length === 0) return "Nada faltando agora 🎉";
 
   const grupos = CATEGORIAS.map(cat => ({
     cat,
@@ -113,9 +136,6 @@ export function produtosParaLocal(produtos, local) {
 }
 
 export const TIPO_LABEL = { entrada: "Entrada", venda: "Venda", consumo: "Consumo", transferencia: "Transferência", contagem: "Contagem" };
-// Usado só nos badges do histórico em telas estreitas — "Transferência"
-// sozinha comia 85px dos ~390px da linha e espremia o nome do produto.
-export const TIPO_LABEL_CURTO = { ...TIPO_LABEL, transferencia: "Transf." };
 export const TIPO_SINAL = { entrada: "+", venda: "−", consumo: "−", transferencia: "+", contagem: "=" };
 export const TIPO_BADGE = {
   entrada: "bg-emerald-500/15 text-emerald-400",

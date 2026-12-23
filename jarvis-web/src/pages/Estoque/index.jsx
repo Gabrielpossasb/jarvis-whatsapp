@@ -1,11 +1,12 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect } from "react";
 import { supabase } from "../../lib/supabase";
 import { useHeader } from "../../contexts/useHeader";
-import { CATEGORIAS, fmtQtd, produtosParaLocal } from "./format";
+import { fmtQtd } from "./format";
 import AbaEstoque from "./AbaEstoque";
 import AbaHistorico from "./AbaHistorico";
 import AbaFinanceiro from "./AbaFinanceiro";
-import AbaTabela from "./AbaTabela";
+import AbaProdutos from "./AbaProdutos";
+import MenuLancar from "./MenuLancar";
 import ModalMovimentacao from "./ModalMovimentacao";
 import ModalEditarProduto from "./ModalEditarProduto";
 import ModalNovoProduto from "./ModalNovoProduto";
@@ -30,28 +31,46 @@ export default function Estoque() {
   const [lancamentos, setLancamentos] = useState([]);
   const [categoriasDespesa, setCategoriasDespesa] = useState([]);
   const [aba, setAba] = useState("estoque");
-  const [local, setLocal] = useState("freezer"); // "freezer" | "camara_fria" — estoques independentes
+  const [local, setLocal] = useState("freezer"); // só a aba Estoque é separada por local
   const [loading, setLoading] = useState(true);
   const [toast, setToast] = useState(null);
-
-  // View dos produtos escopada pro local ativo: freezer é o objeto original
-  // (as colunas "sem sufixo" já são dele, então quem só lê estoque_atual/
-  // estoque_minimo continua funcionando sem saber que existe câmara fria);
-  // câmara fria remapeia pros campos "_camara" nesses mesmos nomes.
-  const produtosView = useMemo(() => produtosParaLocal(produtos, local), [produtos, local]);
 
   // Modal de movimentação/edição: precisa lembrar o produto-alvo mesmo
   // depois de "fechado", pra não piscar vazio durante a animação de saída
   // do Modal (~200ms) — daí o par modal/modalConteudo em vez de um único
   // estado.
-  const [modal, setModal] = useState(null); // { tipo: "mov" | "editar", produto } | null
+  const [modal, setModal] = useState(null); // { tipo: "mov" | "editar", produto, mov?, quantidade? } | null
   const [modalConteudo, setModalConteudo] = useState(null);
   if (modal && modal !== modalConteudo) setModalConteudo(modal);
 
+  // { local, tipo } fica guardado ao fechar, para a janela não trocar de cara
+  // durante a animação de saída. Mesma razão em qualPedido.
   const [modoGerenciar, setModoGerenciar] = useState(false);
+  const [lote, setLote] = useState({ local: "freezer", tipo: "venda" });
   const [modoContagem, setModoContagem] = useState(false);
   const [modoNovoProduto, setModoNovoProduto] = useState(false);
   const [modoFaltantes, setModoFaltantes] = useState(false);
+  const [qualPedido, setQualPedido] = useState("comprar");
+
+  function abrirLote(tipo) {
+    setLote({ tipo, local: tipo === "entrada" ? "camara_fria" : "freezer" });
+    setModoGerenciar(true);
+  }
+
+  function abrirPedido(qual) {
+    setQualPedido(qual);
+    setModoFaltantes(true);
+  }
+
+  // A transferência abre com a quantidade pronta, mas ainda pede para
+  // registrar: um toque sem querer não mexe no estoque.
+  function resolverPendencia(produto, pend) {
+    if (pend.acao === "comprar") return abrirPedido("comprar");
+    setModal({
+      tipo: "mov", produto, quantidade: pend.quantidade,
+      mov: pend.acao === "transferir" ? "transferencia" : "entrada",
+    });
+  }
 
   // Mesmo par estado/conteúdo dos outros modais, pra não piscar vazio
   // durante a animação de saída. { lancamento: object|null } — lancamento
@@ -134,91 +153,48 @@ export default function Estoque() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const comAcoes = aba === "estoque" || aba === "historico";
+
   useEffect(() => {
-    const alertas = produtosView.filter(p => Number(p.estoque_atual) < Number(p.estoque_minimo)).length;
-    const totalKg = produtosView
+    const somaKg = campo => produtos
       .filter(p => p.unidade === "kg")
-      .reduce((s, p) => s + Number(p.estoque_atual), 0);
+      .reduce((s, p) => s + Number(p[campo] || 0), 0);
     setCfg({
       title: "Polpa SH",
-      subtitle: alertas > 0
-        ? `${totalKg.toFixed(1)} kg · ⚠️ ${alertas} abaixo do mínimo`
-        : `${totalKg.toFixed(1)} kg · tudo ok`,
-      // Os botões de operação são todos sobre o estoque de um local; nas
-      // abas Financeiro e Tabela (que são visões consolidadas, sem local)
-      // eles não teriam a que se referir.
-      // No celular fica só o emoji: os quatro rótulos ("🔄 Gerenciar",
-      // "📋 Contagem"…) disputavam a primeira linha com o título e
-      // sobrava uma tira de ~120px com scroll horizontal. Só emoji cabe
-      // ao lado do título sem rolagem; o rótulo volta a partir de `sm`.
-      right: aba === "estoque" || aba === "historico" ? (
-        <div className="flex gap-1.5 sm:gap-2">
-          <button
-            onClick={() => setModoGerenciar(true)}
-            title="Gerenciar" aria-label="Gerenciar estoque"
-            className="text-xs px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-full bg-red-500/10 border border-red-500/30 text-red-400 hover:bg-red-500/20 transition-colors whitespace-nowrap shrink-0">
-            🔄<span className="hidden sm:inline"> Gerenciar</span>
+      subtitle: `Freezer ${fmtQtd(somaKg("estoque_atual"), "kg")} · Câmara ${fmtQtd(somaKg("estoque_atual_camara"), "kg")}`,
+      // Financeiro e Produtos são consulta: não têm o que lançar no estoque.
+      right: comAcoes ? (
+        <>
+          <MenuLancar opcoes={[
+            { icone: "📦", rotulo: "Chegou pedido", onClick: () => abrirLote("entrada") },
+            { icone: "🔄", rotulo: "Transferir da câmara", onClick: () => abrirLote("transferencia") },
+            { icone: "📋", rotulo: "Contar estoque", onClick: () => setModoContagem(true) },
+            { icone: "🧾", rotulo: "Lista de pedido", onClick: () => abrirPedido("comprar") },
+            { icone: "✨", rotulo: "Novo produto", onClick: () => setModoNovoProduto(true) },
+          ]} />
+          <button onClick={() => abrirLote("venda")}
+            className="hidden sm:block text-xs font-semibold px-4 py-2 rounded-xl bg-roxo-700 border border-roxo-700 hover:bg-roxo-600 text-white transition-colors whitespace-nowrap">
+            💰 Nova venda
           </button>
-          <button
-            onClick={() => setModoContagem(true)}
-            title="Contagem" aria-label="Contagem de estoque"
-            className="text-xs px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-full bg-cinza-850 border border-cinza-700 text-cinza-200 hover:border-roxo-700 hover:text-roxo-400 transition-colors whitespace-nowrap shrink-0">
-            📋<span className="hidden sm:inline"> Contagem</span>
-          </button>
-          <button
-            onClick={() => setModoFaltantes(true)}
-            title="Faltantes" aria-label="Lista de faltantes"
-            className="text-xs px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-full bg-cinza-850 border border-cinza-700 text-cinza-200 hover:border-roxo-700 hover:text-roxo-400 transition-colors whitespace-nowrap shrink-0">
-            {local === "freezer" ? "🧊" : "❄️"}<span className="hidden sm:inline"> Faltantes</span>
-          </button>
-          <button
-            onClick={() => setModoNovoProduto(true)}
-            title="Novo produto" aria-label="Novo produto"
-            className="text-xs px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-full bg-roxo-700/10 border border-roxo-700/30 text-roxo-400 hover:bg-roxo-700/20 transition-colors whitespace-nowrap shrink-0">
-            +<span className="hidden sm:inline"> Produto</span>
-          </button>
-        </div>
+        </>
       ) : null,
-      // No celular as pílulas ocupam a largura toda em partes iguais
-      // (`flex-1`) em vez de rolarem na horizontal: quatro abas com emoji
-      // + rótulo somavam mais que a tela, e a última ficava escondida sem
-      // nenhuma pista de que existia. O emoji sai abaixo de `sm` porque é
-      // o que faz "Financeiro" não caber.
       secondRow: (
-        <div className="flex flex-col gap-2">
-          {aba === "estoque" && (
-            <div className="flex gap-2">
-              {[["freezer", "🧊", "Freezer"], ["camara_fria", "❄️", "Câmara fria"]].map(([l, icone, label]) => (
-                <button key={l} onClick={() => setLocal(l)}
-                  className={`flex-1 sm:flex-none px-3 py-1.5 sm:py-1 rounded-lg text-xs font-medium border transition-all
-                    ${local === l
-                      ? "border-roxo-700 bg-roxo-700/13 text-roxo-400"
-                      : "border-cinza-700 text-cinza-200 hover:border-cinza-600"}`}>
-                  {icone} {label}
-                </button>
-              ))}
-            </div>
-          )}
-          {/* data-testid nas abas: o nome acessível do botão muda entre
-              breakpoints (o emoji só aparece a partir de `sm`), então os
-              testes e2e casariam em um projeto e falhariam no outro. */}
-          <div className="flex gap-1.5 sm:gap-2">
-            {[["estoque", "📦", "Estoque"], ["historico", "📋", "Histórico"],
-              ["financeiro", "💰", "Financeiro"], ["tabela", "📊", "Tabela"]].map(([a, icone, label]) => (
-              <button key={a} onClick={() => setAba(a)} data-testid={`aba-${a}`}
-                className={`flex-1 sm:flex-none px-2 sm:px-3 py-1.5 sm:py-1 rounded-lg text-xs font-medium border transition-all whitespace-nowrap
-                  ${aba === a
-                    ? "border-roxo-700 bg-roxo-700/13 text-roxo-400"
-                    : "border-cinza-700 text-cinza-200 hover:border-cinza-600"}`}>
-                <span className="hidden sm:inline">{icone} </span>{label}
-              </button>
-            ))}
-          </div>
+        <div className="flex justify-between sm:justify-start sm:gap-7 md:px-2 -mb-2">
+          {[["estoque", "Estoque"], ["historico", "Histórico"],
+            ["financeiro", "Financeiro"], ["produtos", "Produtos"]].map(([a, label]) => (
+            <button key={a} onClick={() => setAba(a)} data-testid={`aba-${a}`}
+              className={`px-1 py-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap
+                ${aba === a
+                  ? "border-roxo-700 text-roxo-400"
+                  : "border-transparent text-cinza-200 hover:text-cinza-50"}`}>
+              {label}
+            </button>
+          ))}
         </div>
       ),
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [produtosView, aba, local]);
+  }, [produtos, aba]);
 
   // Única porta de escrita do estoque. O banco grava a movimentação e soma ou
   // subtrai o saldo na mesma operação (migrations/013): mandar daqui o saldo já
@@ -242,7 +218,7 @@ export default function Estoque() {
   }
 
   // ── Movimentação individual (ModalMovimentacao) ──────────────────
-  async function registrarMovimentacao(produto, { tipo, quantidade, pessoa, obs }) {
+  async function registrarMovimentacao(produto, { tipo, local, quantidade, pessoa, obs }) {
     const ok = await gravarMovimentacoes([{
       produto_id: produto.id,
       tipo,
@@ -393,18 +369,16 @@ export default function Estoque() {
     return true;
   }
 
-  const porCategoria = CATEGORIAS.map(cat => ({
-    cat,
-    itens: produtosView.filter(p => p.categoria === cat),
-  })).filter(g => g.itens.length > 0);
+  // A aba trabalha com a visão do local, que troca os campos de saldo; as
+  // janelas precisam do produto como está no banco.
+  const original = p => produtos.find(x => x.id === p.id) || p;
 
-  const tiposMov = local === "freezer" ? ["transferencia", "venda", "consumo"] : ["entrada", "venda", "consumo"];
   return (
     <div className="flex flex-col h-full">
 
       {/* Toast */}
       {toast && (
-        <div className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-[100] px-5 py-2.5 rounded-xl text-sm font-medium shadow-xl pointer-events-none
+        <div className={`fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-[100] px-5 py-2.5 rounded-xl text-sm font-medium shadow-xl pointer-events-none
           ${toast.ok ? "bg-emerald-500 text-white" : "bg-red-500 text-white"}`}>
           {toast.msg}
         </div>
@@ -416,15 +390,11 @@ export default function Estoque() {
         </div>
       ) : aba === "estoque" ? (
         <AbaEstoque
-          porCategoria={porCategoria}
-          onVender={produto => setModal({ tipo: "mov", produto })}
-          onEditar={produto => setModal({
-            tipo: "editar",
-            // Edição é do produto (nome/emoji/preço/os dois mínimos), não do
-            // estoque de um local — sempre usa o objeto original, nunca a
-            // view remapeada pra câmara (que sobrescreve estoque_minimo).
-            produto: produtos.find(x => x.id === produto.id) || produto,
-          })}
+          produtos={produtos}
+          local={local}
+          onTrocarLocal={setLocal}
+          onAbrir={p => setModal({ tipo: "mov", produto: original(p) })}
+          onResolver={(p, pend) => resolverPendencia(original(p), pend)}
         />
       ) : aba === "historico" ? (
         <AbaHistorico movs={movs} />
@@ -435,17 +405,30 @@ export default function Estoque() {
           onEditar={l => setModalLancamento({ lancamento: l })}
         />
       ) : (
-        <AbaTabela
+        <AbaProdutos
+          onNovo={() => setModoNovoProduto(true)}
           produtos={produtos}
           onEditar={produto => setModal({ tipo: "editar", produto })}
         />
       )}
 
+      {/* No celular a venda fica embaixo, ao alcance do polegar. */}
+      {comAcoes && !loading && (
+        <div className="sm:hidden shrink-0 px-4 py-2.5 border-t border-cinza-800 bg-cinza-950">
+          <button onClick={() => abrirLote("venda")}
+            className="w-full py-2.5 rounded-xl bg-roxo-700 active:bg-roxo-600 text-white text-sm font-semibold">
+            💰 Nova venda
+          </button>
+        </div>
+      )}
+
       <ModalMovimentacao
         open={modal?.tipo === "mov"}
         produto={modalConteudo?.tipo === "mov" ? modalConteudo.produto : null}
-        tipoInicial="venda"
-        tipos={tiposMov}
+        tipoInicial={modalConteudo?.mov || "venda"}
+        quantidadeInicial={modalConteudo?.quantidade}
+        localInicial={local}
+        onEditar={produto => setModal({ tipo: "editar", produto })}
         onClose={() => setModal(null)}
         onSubmit={registrarMovimentacao}
       />
@@ -469,7 +452,8 @@ export default function Estoque() {
       <ModalGerenciar
         open={modoGerenciar}
         produtos={produtos}
-        localInicial={local}
+        localInicial={lote.local}
+        tipoInicial={lote.tipo}
         onClose={() => setModoGerenciar(false)}
         onSubmit={registrarGerenciar}
       />
@@ -484,7 +468,8 @@ export default function Estoque() {
 
       <ModalFaltantes
         open={modoFaltantes}
-        produtos={produtosView}
+        produtos={produtos}
+        qualInicial={qualPedido}
         onClose={() => setModoFaltantes(false)}
         showToast={showToast}
       />

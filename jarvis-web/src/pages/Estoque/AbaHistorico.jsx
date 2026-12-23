@@ -1,6 +1,6 @@
 import { useState } from "react";
 import IconeProduto from "./IconeProduto";
-import { fmtQtd, fmtData, TIPO_LABEL, TIPO_LABEL_CURTO, TIPO_SINAL, TIPO_BADGE } from "./format";
+import { fmtQtd, fmtData, TIPO_LABEL, TIPO_SINAL, TIPO_BADGE } from "./format";
 
 const TIPOS = ["entrada", "venda", "consumo", "transferencia", "contagem"];
 const LOCAIS = [
@@ -8,7 +8,15 @@ const LOCAIS = [
   { v: "freezer", label: "🧊 Freezer" },
   { v: "camara_fria", label: "❄️ Câmara fria" },
 ];
-const LOCAL_ICONE = { freezer: "🧊", camara_fria: "❄️" };
+const LOCAL_LABEL = { freezer: "Freezer", camara_fria: "Câmara" };
+const COR_QTD = {
+  entrada: "text-emerald-400", transferencia: "text-roxo-400",
+  contagem: "text-sky-400", venda: "text-red-400", consumo: "text-red-400",
+};
+
+// Colunas de largura fixa: é o que mantém tipo, quantidade e data na mesma
+// linha vertical em todas as linhas, seja qual for o tamanho do nome.
+const COLUNAS = "grid items-center gap-x-3 grid-cols-[40px_minmax(0,1fr)_auto] sm:gap-x-4 sm:grid-cols-[40px_minmax(0,1fr)_104px_72px_96px_88px]";
 
 // Agrupa em um único item de "lote" as linhas de uma mesma contagem —
 // insertsMovs (index.jsx) grava todas com o mesmo `criado_em` e `local`,
@@ -97,75 +105,67 @@ export default function AbaHistorico({ movs }) {
         ))}
       </div>
 
-      <div className="flex-1 overflow-y-auto px-4 md:px-6 pb-4">
+      <div className="flex-1 overflow-y-auto px-4 md:px-6 pt-2 pb-5">
         {grupos.length === 0 ? (
           <div className="text-center text-cinza-350 text-sm py-10">Nenhuma movimentação</div>
         ) : (
-          <div className="bg-cinza-900 border border-cinza-800 rounded-xl overflow-hidden">
+          <div className="bg-cinza-900 border border-cinza-800 rounded-2xl overflow-hidden">
+            <div className={`hidden sm:grid ${COLUNAS} px-4 py-2.5 text-xs text-cinza-300 border-b border-cinza-800`}>
+              <span className="col-span-2">Sabor</span>
+              <span>Tipo</span>
+              <span>Local</span>
+              <span className="text-right">Quantidade</span>
+              <span className="text-right">Data</span>
+            </div>
             {grupos.map((g, i) => {
               const borda = i < grupos.length - 1 ? "border-b border-cinza-850" : "";
 
-              if (g.lote) {
-                return (
-                  <div key={g.id} className={`px-4 py-3 hover:bg-cinza-850 transition-colors ${borda}`}>
-                    <div className="flex items-center gap-2 mb-2">
-                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium shrink-0 ${TIPO_BADGE.contagem}`}>
-                        {TIPO_LABEL.contagem}
-                      </span>
-                      <span className="text-xs text-cinza-350 shrink-0">{LOCAL_ICONE[g.local]}</span>
-                      <span className="text-[10px] text-cinza-350">{g.itens.length} produto(s)</span>
-                      <span className="text-[10px] text-cinza-350 ml-auto shrink-0">{fmtData(g.criado_em)}</span>
+              const lote = g.lote;
+              const localLabel = g.tipo === "transferencia" ? "P/ freezer" : LOCAL_LABEL[g.local] || "";
+              const tipo = lote ? "contagem" : g.tipo;
+              const detalhe = lote ? null : [g.pessoa, g.observacao].filter(Boolean).join(" · ");
+
+              return (
+                <div key={g.id} className={`px-3 sm:px-4 py-3.5 ${borda}`}>
+                  <div className={COLUNAS}>
+                    <span className="flex justify-center">
+                      {lote ? <span className="text-2xl leading-none">📋</span>
+                        : <IconeProduto p={g.produto} className="w-10 h-10 text-[32px]" />}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium text-cinza-50 truncate">
+                        {lote ? "Contagem de estoque" : g.produto?.nome || "—"}
+                      </div>
+                      {detalhe && <div className="text-xs text-cinza-200 truncate mt-0.5">{detalhe}</div>}
+                      <div className="sm:hidden text-xs text-cinza-300 truncate mt-0.5">
+                        {TIPO_LABEL[tipo]}{g.tipo !== "transferencia" && ` · ${localLabel}`}
+                      </div>
                     </div>
-                    <div className="flex flex-wrap gap-1.5">
+                    <span className={`hidden sm:block justify-self-start text-xs px-2 py-0.5 rounded-full font-medium ${TIPO_BADGE[tipo]}`}>
+                      {TIPO_LABEL[tipo]}
+                    </span>
+                    <span className="hidden sm:block text-xs text-cinza-200 whitespace-nowrap">{localLabel}</span>
+                    <div className="text-right whitespace-nowrap tabular-nums">
+                      <div className={`text-sm font-semibold ${COR_QTD[tipo]}`}>
+                        {lote ? `${g.itens.length} ${g.itens.length === 1 ? "sabor" : "sabores"}`
+                          : <>{TIPO_SINAL[g.tipo]}{fmtQtd(g.quantidade, g.produto?.unidade || "")}</>}
+                      </div>
+                      <div className="sm:hidden text-xs text-cinza-300 mt-0.5">{fmtData(g.criado_em)}</div>
+                    </div>
+                    <span className="hidden sm:block text-right text-xs text-cinza-300 whitespace-nowrap tabular-nums">
+                      {fmtData(g.criado_em)}
+                    </span>
+                  </div>
+                  {lote && (
+                    <div className="flex flex-wrap gap-1.5 mt-2.5 pl-[52px] sm:pl-14">
                       {g.itens.map(m => (
                         <span key={m.id}
-                          className="text-[10px] bg-cinza-850 border border-cinza-700 rounded-md px-1.5 py-0.5 text-cinza-200 whitespace-nowrap">
+                          className="text-xs bg-cinza-850 border border-cinza-700 rounded-md px-2 py-0.5 text-cinza-200">
                           {m.produto?.nome || "—"}: {fmtQtd(m.quantidade, m.produto?.unidade || "")}
                         </span>
                       ))}
                     </div>
-                  </div>
-                );
-              }
-
-              const m = g;
-              return (
-                <div key={m.id}
-                  className={`flex items-center gap-2 sm:gap-3 px-3 sm:px-4 py-3 hover:bg-cinza-850 transition-colors ${borda}`}>
-                  <span className={`text-[10px] px-1.5 sm:px-2 py-0.5 rounded-full font-medium shrink-0 ${TIPO_BADGE[m.tipo]}`}>
-                    <span className="sm:hidden">{TIPO_LABEL_CURTO[m.tipo]}</span>
-                    <span className="hidden sm:inline">{TIPO_LABEL[m.tipo]}</span>
-                  </span>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5 text-xs text-cinza-50 min-w-0">
-                      <IconeProduto p={m.produto} size={22} />
-                      <span className="truncate">{m.produto?.nome || "—"}</span>
-                      {m.pessoa && (
-                        <span className="text-cinza-200 truncate">· {m.pessoa}</span>
-                      )}
-                    </div>
-                    {/* A data só aparece na coluna da direita a partir de
-                        `sm`; no celular ela vem aqui, senão não haveria
-                        como saber quando a movimentação aconteceu. */}
-                    <div className="text-[10px] text-cinza-350 truncate mt-0.5">
-                      <span className="sm:hidden">{fmtData(m.criado_em)}</span>
-                      {m.observacao && <span className="sm:hidden"> · </span>}
-                      {m.observacao}
-                    </div>
-                  </div>
-                  <span className="text-xs text-cinza-350 shrink-0" title={m.local}>
-                    {m.tipo === "transferencia" ? "🔄" : LOCAL_ICONE[m.local] || ""}
-                  </span>
-                  <div className={`text-xs font-semibold shrink-0 tabular-nums
-                    ${m.tipo === "entrada" ? "text-emerald-400"
-                      : m.tipo === "transferencia" ? "text-roxo-400"
-                      : m.tipo === "contagem" ? "text-sky-400"
-                      : "text-red-400"}`}>
-                    {TIPO_SINAL[m.tipo]}{fmtQtd(m.quantidade, m.produto?.unidade || "")}
-                  </div>
-                  <div className="text-[10px] text-cinza-350 shrink-0 hidden sm:block">
-                    {fmtData(m.criado_em)}
-                  </div>
+                  )}
                 </div>
               );
             })}

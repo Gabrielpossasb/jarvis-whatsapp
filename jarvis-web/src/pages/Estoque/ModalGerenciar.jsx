@@ -10,6 +10,8 @@ const LABEL_TIPO = {
   transferencia: "🔄 Transferência (da câmara)",
 };
 
+const TITULO = { venda: "💰 Nova venda", entrada: "📦 Chegou pedido", transferencia: "🔄 Transferir da câmara" };
+
 // Dois botões lado a lado num modal de celular dão ~150px cada;
 // "🔄 Transferência (da câmara)" quebrava em três linhas.
 const LABEL_TIPO_CURTO = {
@@ -40,10 +42,11 @@ const TIPOS_POR_LOCAL = {
  * @param {boolean} open
  * @param {object[]} produtos - lista "crua", não a view remapeada pra câmara
  * @param {string} localInicial - "freezer" | "camara_fria", pré-seleciona o toggle do modal
+ * @param {string} tipoInicial - precisa existir em TIPOS_POR_LOCAL[localInicial]
  * @param {() => void} onClose
  * @param {(tipo: "venda"|"entrada"|"transferencia", itens: Record<string, number>, cliente: string, local: string) => Promise<boolean>} onSubmit
  */
-export default function ModalGerenciar({ open, produtos, localInicial, onClose, onSubmit }) {
+export default function ModalGerenciar({ open, produtos, localInicial, tipoInicial, onClose, onSubmit }) {
   const [localModal, setLocalModal] = useState(localInicial || "freezer");
   const tipos = TIPOS_POR_LOCAL[localModal];
   const [tipo, setTipo] = useState(tipos[0]);
@@ -60,7 +63,7 @@ export default function ModalGerenciar({ open, produtos, localInicial, onClose, 
   if (open && !abertoAntes) {
     setAbertoAntes(true);
     setLocalModal(localInicial || "freezer");
-    setTipo(TIPOS_POR_LOCAL[localInicial || "freezer"][0]);
+    setTipo(tipoInicial || TIPOS_POR_LOCAL[localInicial || "freezer"][0]);
     setItens({});
     setCliente("");
     setPickerAberto(false);
@@ -152,7 +155,7 @@ export default function ModalGerenciar({ open, produtos, localInicial, onClose, 
       <div className="bg-cinza-900 border border-cinza-700 rounded-2xl w-full max-w-md mx-auto flex flex-col max-h-[88vh] sm:max-h-[75vh]">
         {/* Header */}
         <div className="flex items-center justify-between px-4 sm:px-5 py-4 border-b border-cinza-800 shrink-0">
-          <span className="text-sm font-semibold text-cinza-50">🔄 Gerenciar Estoque</span>
+          <span className="text-sm font-semibold text-cinza-50">{TITULO[tipo]}</span>
           <button onClick={onClose}
             className="text-cinza-200 hover:text-cinza-50 transition-colors text-xl leading-none">
             ✕

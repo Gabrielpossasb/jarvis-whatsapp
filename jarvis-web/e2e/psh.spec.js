@@ -19,7 +19,7 @@ const ABAS = [
   { id: "estoque", nome: "Estoque" },
   { id: "historico", nome: "Histórico" },
   { id: "financeiro", nome: "Financeiro" },
-  { id: "tabela", nome: "Tabela" },
+  { id: "produtos", nome: "Produtos" },
 ];
 
 /** Elementos cuja borda direita passa da largura do documento, ignorando os
@@ -107,27 +107,27 @@ test.describe("Polpa SH — layout", () => {
   });
 });
 
-test.describe("aba Tabela troca de forma por breakpoint", () => {
-  // A tabela de 6 colunas precisa de 620px; no celular ela viraria scroll
-  // horizontal permanente, então abaixo de `sm` o mesmo dado vira card.
+test.describe("aba Produtos troca de forma por breakpoint", () => {
+  // A tabela de 6 colunas precisa de 700px; no celular ela viraria scroll
+  // horizontal permanente, então abaixo de `lg` o mesmo dado vira card.
   test("celular mostra cards, não a grade", async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== "celular", "só no projeto celular");
     await irParaEstoque(page);
-    await page.getByTestId("aba-tabela").click();
+    await page.getByTestId("aba-produtos").click();
 
-    // Visibilidade, não contagem: `hidden sm:block` mantém a grade no DOM e só
+    // Visibilidade, não contagem: `hidden lg:block` mantém a grade no DOM e só
     // esconde por CSS, então toHaveCount(0) aqui passava por acidente — quando a
     // asserção corria antes do React renderizar a aba.
-    await expect(page.getByText("PRODUTO", { exact: true })).not.toBeVisible();
-    await expect(page.getByText("COMPRA", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText("Produto", { exact: true })).not.toBeVisible();
+    await expect(page.getByText("Compra", { exact: true }).first()).toBeVisible();
   });
 
   test("desktop mostra a grade com cabeçalho", async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== "desktop", "só no projeto desktop");
     await irParaEstoque(page);
-    await page.getByTestId("aba-tabela").click();
+    await page.getByTestId("aba-produtos").click();
 
-    await expect(page.getByText("PRODUTO", { exact: true })).toBeVisible();
-    await expect(page.getByText("MARGEM", { exact: true })).toBeVisible();
+    await expect(page.getByText("Produto", { exact: true })).toBeVisible();
+    await expect(page.getByText("Valor total", { exact: true }).last()).toBeVisible();
   });
 });
