@@ -1,24 +1,28 @@
 import { contaDe, corDaCategoria, ehGanho, fmt, somar } from "../lib/financas";
 import { nomePeriodo } from "../lib/periodo";
 import { economiaDoCorte, ehPagamentoDeFatura, lerParcela, metasDoMes, separarPorCategoria } from "../lib/previsao";
+import EtiquetaCategoria from "./EtiquetaCategoria";
 import MetasDoMes from "./MetasDoMes";
 
-function Linha({ nome, detalhe, categoria, semCategoria, conta, valor, lancado, onAbrir }) {
-  const Caixa = onAbrir ? "button" : "div";
+function Linha({ nome, detalhe, categoria, semCategoria, conta, valor, lancado, onAbrir, onCategoria }) {
+  const depois = [conta, lancado && "já lançado"].filter(Boolean);
   return (
-    <Caixa onClick={onAbrir} className={`w-full text-left flex items-center gap-3 px-4 py-3 border-t border-cinza-850 ${onAbrir ? "hover:bg-cinza-850 transition-colors" : ""}`}>
+    <div className={`relative flex items-center gap-3 px-4 py-3 border-t border-cinza-850 ${onAbrir ? "hover:bg-cinza-850 transition-colors" : ""}`}>
+      {/* Cobre a linha por baixo da etiqueta: um botão não pode ficar dentro de outro. */}
+      {onAbrir && <button type="button" onClick={onAbrir} aria-label={`Abrir ${nome}`} className="absolute inset-0" />}
       <div className="flex-1 min-w-0">
         <div className="text-sm font-medium text-cinza-100 break-words">
           {nome}{detalhe && <span className="text-xs font-normal text-cinza-300 whitespace-nowrap"> · {detalhe}</span>}
         </div>
-        <div className="text-xs text-cinza-300 mt-0.5">
-          {!semCategoria && <span style={{ color: corDaCategoria(categoria) }}>{categoria || "Sem categoria"}</span>}{conta && `${semCategoria ? "" : " · "}${conta}`}
-          {lancado && <span className="text-emerald-400">{(!semCategoria || conta) && " · "}já lançado</span>}
+        <div className="text-xs leading-[18px] text-cinza-300 mt-0.5">
+          {onCategoria ? <EtiquetaCategoria categoria={categoria} nome={nome} soBotao={semCategoria} onAbrir={onCategoria} />
+            : !semCategoria && <span style={{ color: corDaCategoria(categoria) }}>{categoria || "Sem categoria"}</span>}
+          {depois.map((d, i) => <span key={d} className={d === "já lançado" ? "text-emerald-400" : ""}>{(i > 0 || onCategoria || !semCategoria) && " · "}{d}</span>)}
         </div>
       </div>
       <span className="shrink-0 text-sm font-semibold text-cinza-50 tabular-nums">{fmt(valor)}</span>
       {onAbrir && <span aria-hidden="true" className="-ml-1 text-cinza-300">›</span>}
-    </Caixa>
+    </div>
   );
 }
 
@@ -43,21 +47,22 @@ function Grupo({ titulo, linhas, onAdicionar, porCategoria }) {
   );
 }
 
-const daPrevista = edicao => c => ({
+const daPrevista = (edicao, categorizar) => c => ({
+  onCategoria: () => categorizar.abrirConta(c),
   id: c.id, nome: c.nome, valor: c.valor, categoria: c.categoria, conta: c.meio_pagamento,
   detalhe: c.tipo === "parcela" ? `${c.numero} de ${c.total}`
     : [c.dia && `dia ${Number(c.dia)}`, c.planejada?.dividido_com?.length > 0 && `÷ ${c.planejada.dividido_com.length + 1}`].filter(Boolean).join(" · "),
   // Parcela já foi contratada: não dá para editar nem cortar.
   onAbrir: edicao && c.tipo !== "parcela" ? () => edicao.abrir(c) : undefined,
 });
-const doLancado = g => {
+const doLancado = categorizar => g => {
   const p = lerParcela(g);
-  return { id: g.id, nome: p ? p.nome : g.descricao, detalhe: p ? `${p.numero} de ${p.total}` : g.data, valor: g.valor, categoria: g.categoria, conta: contaDe(g), lancado: true };
+  return { id: g.id, nome: p ? p.nome : g.descricao, detalhe: p ? `${p.numero} de ${p.total}` : g.data, valor: g.valor, categoria: g.categoria, conta: contaDe(g), lancado: true, onCategoria: () => categorizar.abrirGasto(g) };
 };
 const maiorPrimeiro = (a, b) => b.valor - a.valor;
 
 /** O que ainda falta cair no mês atual, separado do que já foi gasto. */
-export function FaltaCair({ previsao, gasto, dadosAte, edicao }) {
+export function FaltaCair({ previsao, gasto, dadosAte, edicao, categorizar }) {
   return (
     <div className="flex flex-col gap-3">
       <div className="bg-cinza-900 border border-cinza-800 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
@@ -69,7 +74,7 @@ export function FaltaCair({ previsao, gasto, dadosAte, edicao }) {
         ))}
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
-        <Grupo titulo="Ainda deve cair este mês" linhas={previsao.contas.map(daPrevista(edicao))} />
+        <Grupo titulo="Ainda deve cair este mês" linhas={previsao.contas.map(daPrevista(edicao, categorizar))} />
         <MetasDoMes {...metasDoMes(previsao)} edicao={edicao} />
       </div>
     </div>
@@ -82,13 +87,14 @@ export function FaltaCair({ previsao, gasto, dadosAte, edicao }) {
  * @param {string} periodo
  * @param {object} previsao - saída de `preverMes` (lib/previsao.js)
  * @param {object|null} edicao - ações de `PrevisaoEditavel`, ou null para só leitura
+ * @param {object} categorizar - o que devolve `useCategoria`
  */
-export default function RelatorioPrevisao({ periodo, previsao: p, edicao }) {
+export default function RelatorioPrevisao({ periodo, previsao: p, edicao, categorizar }) {
   const gastos = p.lancados.filter(g => !ehGanho(g) && !ehPagamentoDeFatura(g));
-  const juntar = (tipo, filtro) => [...p.contas.filter(c => c.tipo === tipo).map(daPrevista(edicao)), ...gastos.filter(filtro).map(doLancado)].sort(maiorPrimeiro);
+  const juntar = (tipo, filtro) => [...p.contas.filter(c => c.tipo === tipo).map(daPrevista(edicao, categorizar)), ...gastos.filter(filtro).map(doLancado(categorizar))].sort(maiorPrimeiro);
   const fixas = juntar("fixa", g => !lerParcela(g) && g.tipo === "fixa");
   const parcelas = juntar("parcela", lerParcela);
-  const compras = gastos.filter(g => !lerParcela(g) && g.tipo !== "fixa").map(doLancado).sort(maiorPrimeiro);
+  const compras = gastos.filter(g => !lerParcela(g) && g.tipo !== "fixa").map(doLancado(categorizar)).sort(maiorPrimeiro);
   const media = p.mesesDaMedia === 1 ? "conta do último mês fechado" : `média de ${p.mesesDaMedia} meses fechados`;
   const temGanhos = p.ganhosPlanejados.length > 0, temOrcamento = p.orcamentos.length > 0;
   const estimados = [!temGanhos && "Ganhos", !temOrcamento && "dia a dia"].filter(Boolean).join(" e ");
@@ -126,7 +132,7 @@ export default function RelatorioPrevisao({ periodo, previsao: p, edicao }) {
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         <div className="flex flex-col gap-4">
-          <Grupo titulo="Ganhos planejados" linhas={p.ganhosPlanejados.map(daPrevista(edicao))} onAdicionar={edicao && (() => edicao.nova("ganho"))} />
+          <Grupo titulo="Ganhos planejados" linhas={p.ganhosPlanejados.map(daPrevista(edicao, categorizar))} onAdicionar={edicao && (() => edicao.nova("ganho"))} />
           <Grupo titulo="Contas fixas" linhas={fixas} onAdicionar={edicao && (() => edicao.nova("fixa"))} />
           <Grupo titulo="Compras já lançadas neste mês" linhas={compras} />
         </div>

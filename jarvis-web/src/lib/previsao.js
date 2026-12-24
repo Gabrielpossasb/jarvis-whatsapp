@@ -43,6 +43,22 @@ function ultimosPorGrupo(lista, chave) {
   return [...grupos.values()];
 }
 
+// Mês da primeira parcela: separa duas compras iguais na mesma loja.
+const chaveDaCompra = (periodo, p) => `${chaveDe(p.nome)}|${p.total}|${mesesEntre("2000-01", periodo) - p.numero}`;
+
+/** Ids de todas as parcelas já lançadas da mesma compra de `g` (só ele, se não for parcela). */
+export function idsDaCompra(gastos, g) {
+  const p = lerParcela(g), periodo = periodoDe(g);
+  if (!p || !periodo) return [g.id];
+  const chave = chaveDaCompra(periodo, p);
+  // Duas compras iguais no mesmo mês têm a mesma chave: o valor separa, com folga
+  // para o centavo que sobra na primeira parcela.
+  return gastos.filter(x => {
+    const q = lerParcela(x), mes = periodoDe(x);
+    return q && mes && chaveDaCompra(mes, q) === chave && ehGasto(x) === ehGasto(g) && Math.abs(centavos(x.valor) - centavos(g.valor)) <= q.total;
+  }).map(x => x.id);
+}
+
 /**
  * Contas fixas e parcelas esperadas em `alvo` que ainda não foram lançadas nele.
  *
@@ -58,8 +74,7 @@ export function contasPrevistas(gastos, alvo, atual, planejadas = []) {
 
   const parcelas = ultimosPorGrupo(
     lista.filter(x => x.parcela),
-    // Mês da primeira parcela: separa duas compras iguais na mesma loja.
-    ({ periodo, parcela: p }) => `${chaveDe(p.nome)}|${p.total}|${mesesEntre("2000-01", periodo) - p.numero}`
+    x => chaveDaCompra(x.periodo, x.parcela)
   ).flatMap(({ periodo, itens }) => {
     const { nome, numero, total } = itens[0].parcela;
     const n = numero + mesesEntre(periodo, alvo);
@@ -90,7 +105,7 @@ export function contasPrevistas(gastos, alvo, atual, planejadas = []) {
 function montar(tipo, nome, itens, vistoEm, extra) {
   const { g } = itens[0];
   return {
-    id: tipo === "fixa" ? idFixa(g.descricao) : `${tipo}:${g.id}`, tipo, nome, vistoEm, valor: somar(itens.map(x => x.g)),
+    id: tipo === "fixa" ? idFixa(g.descricao) : `${tipo}:${g.id}`, tipo, nome, vistoEm, gastoIds: itens.map(x => x.g.id), valor: somar(itens.map(x => x.g)),
     categoria: g.categoria, meio_pagamento: g.meio_pagamento, dia: String(g.data || "").match(/^\d{1,2}/)?.[0], ...extra,
   };
 }

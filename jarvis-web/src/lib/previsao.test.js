@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { maisRecentePrimeiro, MESES, mesesEntre, moverPeriodo } from "./periodo.js";
 import {
-  contasPrevistas, economiaDoCorte, ehPagamentoDeFatura, lerParcela, lerValor, metasDoMes, mudarValor, paraPlanejada, preverMes, separarPorCategoria, statusDoPeriodo, valorNoMes,
+  contasPrevistas, economiaDoCorte, ehPagamentoDeFatura, idsDaCompra, lerParcela, lerValor, metasDoMes, mudarValor, paraPlanejada, preverMes, separarPorCategoria, statusDoPeriodo, valorNoMes,
 } from "./previsao.js";
 
 let id = 0;
@@ -200,4 +200,16 @@ test("parcelas: dívidas, compras, o resto por valor e outros no fim", () => {
   const x = (categoria, valor) => ({ categoria, valor });
   const r = separarPorCategoria([x("Outros", 900), x("Pet", 10), x("Compras", 5), x("Casa", 20), x("Dívidas/Empréstimo", 1), x(null, 3), x("Compras", 7)]);
   assert.deepEqual(r.map(c => [c.categoria, c.total]), [["Dívidas/Empréstimo", 1], ["Compras", 12], ["Casa", 20], ["Pet", 10], ["Outros", 900], ["", 3]]);
+});
+
+test("todas as parcelas da mesma compra mudam juntas, e só elas", () => {
+  const l = [
+    g("2026-11", "LOJA-1/3", 33.34), g("2026-12", "LOJA-2/3", 33.33), g("2027-01", "LOJA-3/3", 33.33),
+    g("2026-12", "LOJA-1/3", 33.33), g("2026-12", "LOJA-2/3", 80), g("2026-12", "LOJA", 33.33), g("2026-12", "OUTRA-2/3", 33.33),
+  ];
+  assert.deepEqual(idsDaCompra(l, l[2]), [l[0].id, l[1].id, l[2].id]);
+  assert.deepEqual(idsDaCompra(l, l[4]), [l[4].id]);
+  assert.deepEqual(idsDaCompra(l, l[5]), [l[5].id]);
+  const [prevista] = contasPrevistas(l.slice(0, 2), "2027-01", "2026-12");
+  assert.deepEqual(prevista.gastoIds, [l[1].id]);
 });

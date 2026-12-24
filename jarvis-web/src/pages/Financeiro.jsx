@@ -7,6 +7,9 @@ import PrevisaoEditavel from "../components/PrevisaoEditavel";
 import RelatorioPrevisao, { FaltaCair } from "../components/RelatorioPrevisao";
 import { moverPeriodo } from "../lib/periodo";
 import { usePrevisoes } from "../lib/usePrevisoes";
+import { useCategoria } from "../lib/useCategoria";
+import JanelaCategoria from "../components/JanelaCategoria";
+import EtiquetaCategoria from "../components/EtiquetaCategoria";
 import { lerParcela, MESES_A_FRENTE, preverMes, statusDoPeriodo } from "../lib/previsao";
 import {
   buscarGastos, contaDe, corDaCategoria, ehFixa, ehGanho, fmt, iconeConta, listarPeriodos,
@@ -148,7 +151,7 @@ function RelatorioAnual({ gastos }) {
 }
 
 // ── Relatório Mensal ─────────────────────────────────────────────
-function RelatorioMensal({ gastos, mes }) {
+function RelatorioMensal({ gastos, mes, categorizar }) {
   const [abaTabela, setAbaTabela] = useState("fixas");
 
   const somenteGastos = gastos.filter(g => !ehGanho(g)).sort(maisRecentePrimeiro);
@@ -261,8 +264,8 @@ function RelatorioMensal({ gastos, mes }) {
             <span className="w-12 shrink-0 text-xs text-cinza-200">{g.data}</span>
             <div className="flex-1 min-w-0">
               <div className="text-sm font-medium text-cinza-100 truncate">{g.descricao}</div>
-              <div className="text-xs text-cinza-300 truncate mt-0.5">
-                <span style={{ color: corDaCategoria(g.categoria) }}>{g.categoria || "Sem categoria"}</span> · {contaDe(g)}
+              <div className="text-xs text-cinza-300 mt-0.5">
+                <EtiquetaCategoria categoria={g.categoria} nome={g.descricao} onAbrir={() => categorizar.abrirGasto(g)} /> · {contaDe(g)}
               </div>
             </div>
             <span className="shrink-0 text-sm font-semibold text-red-400 tabular-nums">{fmt(g.valor)}</span>
@@ -286,6 +289,7 @@ export default function Financeiro() {
   const [aviso, setAviso] = useState(null);
   const previsoes = usePrevisoes(setAviso);
   const { planejadas } = previsoes;
+  const categorizar = useCategoria({ todos, setTodos, salvarPlanejada: previsoes.salvar });
 
   useEffect(() => {
     if (!aviso) return;
@@ -383,16 +387,17 @@ export default function Financeiro() {
             <LinhaDoTempo meses={meses} atual={atual} selecionado={periodo} onChange={setPeriodo} />
             {status !== "concluido" && (
               <PrevisaoEditavel previsoes={previsoes} periodo={periodo} atual={atual}>
-                {edicao => status === "previsao" ? <RelatorioPrevisao periodo={periodo} previsao={previsao} edicao={edicao} /> : (
-                  <FaltaCair previsao={previsao} edicao={edicao} gasto={somar(gastosMes.filter(g => !ehGanho(g)))}
+                {edicao => status === "previsao" ? <RelatorioPrevisao periodo={periodo} previsao={previsao} edicao={edicao} categorizar={categorizar} /> : (
+                  <FaltaCair previsao={previsao} edicao={edicao} categorizar={categorizar} gasto={somar(gastosMes.filter(g => !ehGanho(g)))}
                     dadosAte={gastosMes.filter(g => !lerParcela(g)).sort(maisRecentePrimeiro)[0]?.data} />
                 )}
               </PrevisaoEditavel>
             )}
-            {status !== "previsao" && <RelatorioMensal gastos={gastosMes} mes={nomePeriodo(periodo)} />}
+            {status !== "previsao" && <RelatorioMensal categorizar={categorizar} gastos={gastosMes} mes={nomePeriodo(periodo)} />}
           </div>
         )}
       </div>
+      <JanelaCategoria {...categorizar} />
       {aviso && (
         <div role="alert" className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] w-max max-w-[90vw] px-4 py-3 rounded-xl text-sm text-white bg-red-500 animate-fade-in">{aviso}</div>
       )}

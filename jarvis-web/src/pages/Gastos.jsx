@@ -5,6 +5,9 @@ import Modal from "../components/Modal";
 import SeletorPeriodo from "../components/SeletorPeriodo";
 import CardsFinancas from "../components/CardsFinancas";
 import FiltroLancamentos from "../components/FiltroLancamentos";
+import JanelaCategoria from "../components/JanelaCategoria";
+import EtiquetaCategoria from "../components/EtiquetaCategoria";
+import { useCategoria } from "../lib/useCategoria";
 import { api } from "../lib/api";
 import {
   buscarGastos, contaDe, corDaCategoria, ehFixa, ehGanho, fmt, iconeConta, listarPeriodos,
@@ -46,17 +49,6 @@ function Etiqueta({ rotulo, nome, valor, opcoes, onSalvar, className = "", style
   );
 }
 
-function CatCell({ gasto, categorias, onSalvar }) {
-  const doTipo = categorias.filter(c => c.tipo === (ehGanho(gasto) ? "ganho" : "gasto")).map(c => c.nome);
-  const nomes = [...new Set([...doTipo, gasto.categoria].filter(Boolean))];
-  const opcoes = [...(gasto.categoria ? [] : [["", "Sem categoria"]]), ...nomes.map(n => [n, n])];
-  const cor = corDaCategoria(gasto.categoria);
-  return (
-    <Etiqueta nome="Categoria" valor={gasto.categoria} opcoes={opcoes} onSalvar={v => onSalvar(gasto.id, "categoria", v)}
-      rotulo={CAT_ABREV[gasto.categoria] || gasto.categoria || "Sem categoria"} style={{ background: `${cor}20`, color: cor }} />
-  );
-}
-
 function TipoCell({ gasto, onSalvar }) {
   const fixa = gasto.tipo === "fixa";
   return (
@@ -72,7 +64,7 @@ export default function Gastos() {
   const [erro, setErro] = useState(false);
   const [filtro, setFiltro] = useState(FILTRO_VAZIO);
   const [periodo, setPeriodo] = useState(periodoAtual);
-  const [categorias, setCategorias] = useState([]);
+  const categorizar = useCategoria({ todos, setTodos });
   const [excluindo, setExcluindo] = useState(null);
   const [excluindoConteudo, setExcluindoConteudo] = useState(null);
   if (excluindo && excluindo !== excluindoConteudo) setExcluindoConteudo(excluindo);
@@ -114,8 +106,6 @@ export default function Gastos() {
       const comDados = lista.map(periodoDe).filter(p => p && p <= periodoAtual()).sort();
       if (comDados.length) setPeriodo(comDados[comDados.length - 1]);
     })();
-    supabase.from("categorias").select("nome, tipo").in("tipo", ["gasto", "ganho"]).order("nome")
-      .then(({ data }) => setCategorias(data || []));
   }, []);
 
   async function excluir(g) {
@@ -254,7 +244,7 @@ export default function Gastos() {
         ) : (
           <div className="bg-cinza-900 border border-cinza-800 rounded-xl overflow-hidden">
             <div className="hidden lg:grid gap-2 px-4 py-2.5 border-b border-cinza-800 text-xs text-cinza-300"
-              style={{ gridTemplateColumns: "56px minmax(0,1fr) 110px 125px 105px 52px 24px" }}>
+              style={{ gridTemplateColumns: "56px minmax(0,1fr) 110px 120px 145px 52px 24px" }}>
               <span>Data</span><span>Descrição</span><span>Valor</span><span>Conta</span><span>Categoria</span><span>Tipo</span><span />
             </div>
 
@@ -264,14 +254,14 @@ export default function Gastos() {
               <div key={g.id}>
                 {/* Desktop */}
                 <div className={`hidden lg:grid items-center px-4 py-3 hover:bg-cinza-850 transition-colors gap-2 ${i < filtrados.length - 1 ? "border-b border-cinza-850" : ""}`}
-                  style={{ gridTemplateColumns: "56px minmax(0,1fr) 110px 125px 105px 52px 24px" }}>
+                  style={{ gridTemplateColumns: "56px minmax(0,1fr) 110px 120px 145px 52px 24px" }}>
                   <span className="font-mono text-xs text-cinza-200">{g.data}</span>
                   <span className="text-cinza-100 font-medium truncate pr-1 text-sm">{g.descricao}</span>
                   <span className={`font-mono text-xs font-semibold ${g.natureza === "ganho" ? "text-emerald-400" : "text-red-400"}`}>{g.natureza === "ganho" ? "+" : ""}{fmt(g.valor)}</span>
                   <span className="text-xs text-cinza-350 truncate">
                     {iconeConta(contaDe(g))} {contaDe(g)}
                   </span>
-                  <CatCell gasto={g} categorias={categorias} onSalvar={salvarCampo} />
+                  <EtiquetaCategoria cheia categoria={g.categoria} rotulo={CAT_ABREV[g.categoria]} nome={g.descricao} onAbrir={() => categorizar.abrirGasto(g)} />
                   <TipoCell gasto={g} onSalvar={salvarCampo} />
                   <button onClick={() => setExcluindo(g)} aria-label={`Excluir ${g.descricao}`} className="p-2 -m-2 text-cinza-300 hover:text-red-400 transition-colors text-xs">✕</button>
                 </div>
@@ -286,7 +276,7 @@ export default function Gastos() {
                     <div className="flex items-center gap-2 mt-1.5 flex-wrap">
                       <span className="text-xs text-cinza-200">{g.data}</span>
                       <span className="text-xs text-cinza-300">{iconeConta(contaDe(g))} {contaDe(g)}</span>
-                      <CatCell gasto={g} categorias={categorias} onSalvar={salvarCampo} />
+                      <EtiquetaCategoria cheia categoria={g.categoria} rotulo={CAT_ABREV[g.categoria]} nome={g.descricao} onAbrir={() => categorizar.abrirGasto(g)} />
                       <TipoCell gasto={g} onSalvar={salvarCampo} />
                     </div>
                   </div>
@@ -330,6 +320,8 @@ export default function Gastos() {
           </div>
         )}
       </Modal>
+
+      <JanelaCategoria {...categorizar} />
 
       {/* Modal extrato */}
       <Modal open={modalExtrato} onClose={fecharModalExtrato}>

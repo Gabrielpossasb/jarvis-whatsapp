@@ -54,12 +54,13 @@ function vigiarVolume(stream, onFala) {
  * Fases: "parado" → "segurando" (dedo no botão) → "travado" (mãos livres) →
  * "processando" (esperando o texto final) → "arrumando" (IA) → "parado".
  *
+ * @param {boolean} [arrumarTexto] - passar pela IA que limpa a fala antes de entregar
  * @param {(f: {texto: string, original: string}) => void} onEnviar - a pessoa mandou enviar
  * @param {(f: {texto: string, original: string, duvida: string|null}) => void} onRevisar - pediu
  *   para editar, a gravação acabou sozinha ou ficou dúvida num valor
  * @param {(titulo: string, corpo: string) => void} onAviso
  */
-export function useFala({ onEnviar, onRevisar, onAviso }) {
+export function useFala({ arrumarTexto = true, onEnviar, onRevisar, onAviso }) {
   const [fase, setFase] = useState("parado");
   const [texto, setTexto] = useState("");
   const [ouvindo, setOuvindo] = useState(false); // o microfone já abriu
@@ -84,15 +85,18 @@ export function useFala({ onEnviar, onRevisar, onAviso }) {
   const entregar = useCallback(async final => {
     const destino = destinoRef.current, vez = ++vezRef.current;
     fonteRef.current = null;
-    setTexto(final);
-    setFalando(false);
-    mudar("arrumando");
-    const resultado = await arrumar(final);
-    if (vez !== vezRef.current) return;
+    let resultado = { texto: final, original: final, duvida: null };
+    if (arrumarTexto) {
+      setTexto(final);
+      setFalando(false);
+      mudar("arrumando");
+      resultado = await arrumar(final);
+      if (vez !== vezRef.current) return;
+    }
     encerrar();
     if (destino === "enviar" && !resultado.duvida) avisos.current.onEnviar(resultado);
     else avisos.current.onRevisar(resultado);
-  }, [encerrar, mudar]);
+  }, [arrumarTexto, encerrar, mudar]);
 
   const falhar = useCallback((titulo, corpo) => {
     encerrar();
