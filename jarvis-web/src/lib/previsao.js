@@ -5,6 +5,9 @@ import { mesesEntre, moverPeriodo, periodoDe } from "./periodo.js";
 
 export const MESES_A_FRENTE = 6;
 const MESES_DA_MEDIA = 3;
+// Única categoria em que a meta é comparada com contas fixas, e não com compras.
+export const CATEGORIA_ASSINATURAS = "Assinaturas";
+const ehAssinatura = x => x.categoria === CATEGORIA_ASSINATURAS;
 
 const centavos = v => Math.round(Number(v || 0) * 100);
 const somar = lista => lista.reduce((s, g) => s + centavos(g.valor), 0) / 100;
@@ -172,13 +175,53 @@ export function preverMes(gastos, alvo, atual, planejadas = []) {
   const parcelas = somar([{ valor: total("parcela") }, ...doMes.filter(lerParcela)]);
   const fixas = somar([{ valor: total("fixa") }, ...doMes.filter(g => !lerParcela(g) && g.tipo === "fixa")]);
   // O que já foi lançado conta; o orçamento ou a média só completa o que falta.
-  const diaADia = planoOuMedia(orcamentos, doMes.filter(ehDiaADia), media.diaADia);
+  // A meta de assinaturas fica de fora: elas já estão somadas nas contas fixas.
+  const diaADia = planoOuMedia(orcamentos.filter(o => !ehAssinatura(o)), doMes.filter(ehDiaADia), media.diaADia);
   const ganhos = planoOuMedia(ganhosPlanejados, lancados.filter(g => !ehGasto(g)), media.ganhos);
   const certo = somar([{ valor: fixas }, { valor: parcelas }]);
   return {
     contas, orcamentos, ganhosPlanejados, lancados, fixas, parcelas, certo, diaADia, ganhos, mesesDaMedia: media.meses, falta: somar(contas),
     sobra: somar([{ valor: ganhos }, { valor: -certo }, { valor: -diaADia }]),
   };
+}
+
+/**
+ * Meta de cada categoria ao lado do gasto do mês. Nas assinaturas o total inclui
+ * o que ainda vai cair: o valor do mês anterior, até o lançamento de verdade entrar.
+ *
+ * @param {object} previsao - saída de `preverMes`
+ * @returns {{metas: {categoria: string, assinaturas: boolean, planos: object[], meta: number, gasto: number, aCair: number, total: number}[], semMeta: number}}
+ */
+export function metasDoMes({ contas, orcamentos, lancados }) {
+  const compras = lancados.filter(ehDiaADia);
+  const montarMeta = (categoria, assinaturas, gastos, previstas) => {
+    const planos = orcamentos.filter(o => (o.categoria || "") === categoria);
+    const gasto = somar(gastos), aCair = somar(previstas);
+    return { categoria, assinaturas, planos, meta: somar(planos), gasto, aCair, total: somar([{ valor: gasto }, { valor: aCair }]) };
+  };
+
+  const assinaturas = montarMeta(CATEGORIA_ASSINATURAS, true,
+    lancados.filter(g => ehAssinatura(g) && ehGasto(g) && !lerParcela(g) && !ehPagamentoDeFatura(g)),
+    contas.filter(c => ehAssinatura(c) && c.tipo === "fixa"));
+  const categorias = [...new Set(orcamentos.filter(o => !ehAssinatura(o)).map(o => o.categoria || ""))];
+  const outras = categorias.map(c => montarMeta(c, false, compras.filter(g => (g.categoria || "") === c), []))
+    .sort((a, b) => b.meta - a.meta);
+
+  return {
+    metas: [...(assinaturas.total || assinaturas.meta ? [assinaturas] : []), ...outras],
+    semMeta: somar(compras.filter(g => !ehAssinatura(g) && !categorias.includes(g.categoria || ""))),
+  };
+}
+
+// Dívida primeiro, depois compras, o resto do maior para o menor, e "Outros" no fim.
+const ordemDaCategoria = c => (/D[IÍ]VIDA|EMPR[EÉ]STIMO/.test(chaveDe(c)) ? 0 : chaveDe(c) === "COMPRAS" ? 1 : !c || chaveDe(c) === "OUTROS" ? 3 : 2);
+
+/** Separa uma lista de contas por categoria: [{ categoria, total, itens }]. */
+export function separarPorCategoria(lista) {
+  const grupos = new Map();
+  for (const x of lista) grupos.set(x.categoria || "", [...(grupos.get(x.categoria || "") || []), x]);
+  return [...grupos].map(([categoria, itens]) => ({ categoria, itens, total: somar(itens) }))
+    .sort((a, b) => ordemDaCategoria(a.categoria) - ordemDaCategoria(b.categoria) || b.total - a.total);
 }
 
 /** "1.234,56", "74,90" e "74.90" viram número; nulo se não der para ler. */

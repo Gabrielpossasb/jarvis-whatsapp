@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { maisRecentePrimeiro, MESES, mesesEntre, moverPeriodo } from "./periodo.js";
 import {
-  contasPrevistas, economiaDoCorte, ehPagamentoDeFatura, lerParcela, lerValor, mudarValor, paraPlanejada, preverMes, statusDoPeriodo, valorNoMes,
+  contasPrevistas, economiaDoCorte, ehPagamentoDeFatura, lerParcela, lerValor, metasDoMes, mudarValor, paraPlanejada, preverMes, separarPorCategoria, statusDoPeriodo, valorNoMes,
 } from "./previsao.js";
 
 let id = 0;
@@ -162,4 +162,42 @@ test("ganho planejado toma o lugar da média e é consumido pelo que já entrou"
   assert.deepEqual([ganhos([], "2027-01", []), ganhos([], "2027-01"), ganhos([], "2027-02")], [900, 1700, 1600]);
   assert.equal(ganhos([e("2027-01", 500, "Entrega"), e("2027-01", 200, "Pix"), e("2027-01", 50, "Outros")], "2027-01"), 1850);
   assert.equal(preverMes([], "2027-01", "2026-12", planos).certo, 0);
+});
+
+// ── Metas ──
+const meta = (nome, valor, categoria, extra) => plano(nome, valor, { tipo: "orcamento", categoria, ...extra });
+const doDia = (mes, valor, categoria, extra) => g(mes, "COMPRA", valor, { tipo: "variavel", categoria, ...extra });
+const sub = { categoria: "Assinaturas" };
+
+test("assinatura repete o mês anterior até o lançamento de verdade entrar", () => {
+  const l = [g("2026-12", "STREAMING", 40, sub), g("2026-12", "NUVEM", 10, sub)];
+  const ver = lista => metasDoMes(preverMes(lista, "2027-01", "2027-01")).metas.map(m => [m.meta, m.gasto, m.aCair, m.total]);
+  assert.deepEqual(ver(l), [[0, 0, 50, 50]]);
+  assert.deepEqual(ver([...l, g("2027-01", "STREAMING", 55, sub)]), [[0, 55, 10, 65]]);
+  assert.deepEqual(ver([...l, g("2027-01", "STREAMING", 55, sub), doDia("2027-01", 5, "Assinaturas")]), [[0, 60, 10, 70]]);
+});
+
+test("meta de assinaturas só compara: não muda a previsão do mês", () => {
+  const l = [g("2026-12", "STREAMING", 40, sub), doDia("2026-11", 300, "Casa")];
+  const sem = preverMes(l, "2027-01", "2026-12"), com = preverMes(l, "2027-01", "2026-12", [meta("Assinaturas", 100, "Assinaturas")]);
+  assert.deepEqual([com.certo, com.diaADia, com.sobra], [sem.certo, sem.diaADia, sem.sobra]);
+  assert.equal(metasDoMes(com).metas[0].meta, 100);
+});
+
+test("metas da mesma categoria dividem o gasto dela, e o resto fica sem meta", () => {
+  const planos = [meta("Gasolina", 200, "Moto"), meta("Oficina", 50, "Moto"), meta("Mercado", 300, "Alimentação")];
+  const l = [doDia("2027-01", 120.5, "Moto"), g("2027-01", "SEGURO", 90, { categoria: "Moto" }), doDia("2027-01", 30, "Compras"), g("2027-01", "LOJA-1/3", 70, { categoria: "Moto" })];
+  const { metas, semMeta } = metasDoMes(preverMes(l, "2027-01", "2027-01", planos));
+  assert.deepEqual(metas.map(m => [m.categoria, m.planos.length, m.total, m.meta]), [["Alimentação", 1, 0, 300], ["Moto", 2, 120.5, 250]]);
+  assert.equal(semMeta, 30);
+});
+
+test("sem assinatura nem meta, não mostra nada", () => {
+  assert.deepEqual(metasDoMes(preverMes([], "2027-01", "2026-12")), { metas: [], semMeta: 0 });
+});
+
+test("parcelas: dívidas, compras, o resto por valor e outros no fim", () => {
+  const x = (categoria, valor) => ({ categoria, valor });
+  const r = separarPorCategoria([x("Outros", 900), x("Pet", 10), x("Compras", 5), x("Casa", 20), x("Dívidas/Empréstimo", 1), x(null, 3), x("Compras", 7)]);
+  assert.deepEqual(r.map(c => [c.categoria, c.total]), [["Dívidas/Empréstimo", 1], ["Compras", 12], ["Casa", 20], ["Pet", 10], ["Outros", 900], ["", 3]]);
 });

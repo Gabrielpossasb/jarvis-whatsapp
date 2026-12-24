@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { fmt } from "../lib/financas";
 import { nomePeriodo } from "../lib/periodo";
-import { lerValor, mudarValor, valorInteiro, valorNoMes } from "../lib/previsao";
+import { CATEGORIA_ASSINATURAS, lerValor, mudarValor, valorInteiro, valorNoMes } from "../lib/previsao";
 
 const CAMPO = "w-full min-w-0 bg-cinza-850 border border-cinza-700 rounded-xl px-3 py-2.5 text-cinza-50 placeholder-cinza-300 outline-none focus:border-roxo-700";
 const PRINCIPAL = "py-2.5 px-4 rounded-xl text-sm font-semibold bg-roxo-700 hover:bg-roxo-600 text-white disabled:opacity-40";
@@ -21,7 +21,7 @@ function Escolha({ opcoes, valor, onChange }) {
 
 const NOVA = {
   fixa: { titulo: "Nova conta", sub: "Luz, aluguel, empréstimo…" },
-  orcamento: { titulo: "Novo valor do dia a dia", sub: "Quanto você pretende gastar no mês" },
+  orcamento: { titulo: "Nova meta", sub: "Quanto você pretende gastar no mês" },
   ganho: { titulo: "Novo ganho", sub: "Quanto você espera receber no mês" },
 };
 
@@ -59,7 +59,8 @@ export function EditorConta({ conta: p, gravada, periodo, atual, pessoas, onSalv
   const divisao = p.dividido_com || [];
   const inteiro = p.cortado ? Number(p.valor) : valorInteiro(p, periodo);
   const zerada = !p.cortado && p.ajustes?.[periodo] != null && Number(p.ajustes[periodo]) === 0;
-  const ganho = p.tipo === "ganho";
+  const ganho = p.tipo === "ganho", meta = p.tipo === "orcamento";
+  const oque = ganho ? "ganho" : meta ? "meta" : "conta";
   const automatica = p.id.startsWith("fixa:");
   const nomes = [...new Set([...pessoas, ...divisao])];
 
@@ -116,7 +117,8 @@ export function EditorConta({ conta: p, gravada, periodo, atual, pessoas, onSalv
       )}
 
       <div className="flex flex-col gap-2.5">
-        {!ganho && (
+        {/* A meta de assinaturas não é um gasto: cortá-la contaria como economia. */}
+        {!ganho && !(meta && p.categoria === CATEGORIA_ASSINATURAS) && (
           <button onClick={() => onSalvar({ ...p, cortado: !p.cortado })} className={p.cortado ? PRINCIPAL : DISCRETO}>
             {p.cortado ? "Desfazer corte" : "Cortar da previsão"}
           </button>
@@ -124,14 +126,14 @@ export function EditorConta({ conta: p, gravada, periodo, atual, pessoas, onSalv
         {!p.cortado && <button onClick={alternarMes} className={DISCRETO}>{zerada ? `Voltar a contar em ${mes}` : `Não contar só em ${mes}`}</button>}
         {gravada && (confirmando ? (
           <div className="border border-cinza-700 rounded-xl p-3">
-            <div className="text-sm text-cinza-100">{automatica ? "Apagar suas mudanças nesta conta? Ela volta a seguir o extrato." : `Excluir ${ganho ? "este ganho" : "esta conta"}? Não dá para desfazer.`}</div>
+            <div className="text-sm text-cinza-100">{automatica ? "Apagar suas mudanças nesta conta? Ela volta a seguir o extrato." : `Excluir ${ganho ? "este" : "esta"} ${oque}? Não dá para desfazer.`}</div>
             <div className="flex gap-2.5 mt-3">
               <button onClick={() => setConfirmando(false)} className={`${DISCRETO} flex-1`}>Cancelar</button>
               <button onClick={onExcluir} className="flex-1 py-2.5 rounded-xl text-sm font-semibold bg-red-500 hover:bg-red-600 text-white">{automatica ? "Apagar" : "Excluir"}</button>
             </div>
           </div>
         ) : (
-          <button onClick={() => setConfirmando(true)} className="py-2 text-sm text-red-400">{automatica ? "Apagar minhas mudanças" : ganho ? "Excluir ganho" : "Excluir conta"}</button>
+          <button onClick={() => setConfirmando(true)} className="py-2 text-sm text-red-400">{automatica ? "Apagar minhas mudanças" : `Excluir ${oque}`}</button>
         ))}
       </div>
     </Moldura>
@@ -139,8 +141,9 @@ export function EditorConta({ conta: p, gravada, periodo, atual, pessoas, onSalv
 }
 
 /** Criar uma conta fixa ou um valor do dia a dia que ainda não aparece no extrato. */
-export function NovaConta({ tipo, periodo, categorias, onSalvar, onFechar }) {
-  const [f, setF] = useState({ nome: "", valor: "", categoria: "", dia: "" });
+export function NovaConta({ tipo, inicial, periodo, categorias, onSalvar, onFechar }) {
+  const [f, setF] = useState({ nome: "", valor: "", categoria: "", dia: "", ...inicial });
+  const opcoes = inicial?.categoria && !categorias.includes(inicial.categoria) ? [inicial.categoria, ...categorias] : categorias;
   const [soNesteMes, setSoNesteMes] = useState(false);
   const mes = nomePeriodo(periodo).split(" ")[0].toLowerCase();
   const valor = lerValor(f.valor), dia = f.dia === "" ? null : Number(f.dia);
@@ -166,7 +169,7 @@ export function NovaConta({ tipo, periodo, categorias, onSalvar, onFechar }) {
           {tipo === "fixa" && <label className="text-xs text-cinza-200 flex flex-col gap-1.5 w-28">Dia (opcional)<input {...campo("dia")} inputMode="numeric" /></label>}
         </div>
         <label className="text-xs text-cinza-200 flex flex-col gap-1.5">Categoria
-          <select {...campo("categoria")}><option value="">Escolha</option>{categorias.map(c => <option key={c} value={c}>{c}</option>)}</select>
+          <select {...campo("categoria")}><option value="">Escolha</option>{opcoes.map(c => <option key={c} value={c}>{c}</option>)}</select>
         </label>
         <Escolha valor={soNesteMes} onChange={setSoNesteMes} opcoes={[[false, `De ${mes} em diante`], [true, `Só em ${mes}`]]} />
       </form>

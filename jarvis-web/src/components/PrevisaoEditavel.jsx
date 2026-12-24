@@ -9,7 +9,7 @@ import Modal from "./Modal";
  * tabela `previsoes` não estiver disponível (a previsão continua só leitura).
  *
  * @param {object} previsoes - retorno de `usePrevisoes`
- * @param {(edicao: {abrir: Function, nova: Function, cortes: object[]} | null) => JSX.Element} children
+ * @param {(edicao: {abrir: Function, nova: (tipo: string, inicial?: object) => void, cortes: object[]} | null) => JSX.Element} children
  */
 export default function PrevisaoEditavel({ previsoes, periodo, atual, children }) {
   const { planejadas, situacao, salvar, excluir, carregar } = previsoes;
@@ -32,7 +32,7 @@ export default function PrevisaoEditavel({ previsoes, periodo, atual, children }
 
   const edicao = situacao === "ok" ? {
     abrir: c => setAberto({ conta: paraPlanejada(c) }),
-    nova: tipo => setAberto({ nova: tipo }),
+    nova: (tipo, inicial) => setAberto({ nova: tipo, inicial }),
     cortes: planejadas.filter(p => p.cortado),
   } : null;
   const salva = conteudo?.conta && planejadas.find(p => p.id === conteudo.conta.id);
@@ -46,7 +46,7 @@ export default function PrevisaoEditavel({ previsoes, periodo, atual, children }
       )}
       {children(edicao)}
       <Modal open={!!aberto} onClose={fechar} align="bottom">
-        {conteudo?.nova && <NovaConta tipo={conteudo.nova} periodo={periodo}
+        {conteudo?.nova && <NovaConta tipo={conteudo.nova} inicial={conteudo.inicial} periodo={periodo}
           categorias={categorias.filter(c => c.tipo === (conteudo.nova === "ganho" ? "ganho" : "gasto")).map(c => c.nome)} onFechar={fechar}
           onSalvar={async p => { if (await salvar(p)) fechar(); }} />}
         {conteudo?.conta && <EditorConta key={conteudo.conta.id + periodo} conta={salva || conteudo.conta} gravada={!!salva} periodo={periodo} atual={atual}

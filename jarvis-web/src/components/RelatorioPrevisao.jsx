@@ -1,8 +1,9 @@
 import { contaDe, corDaCategoria, ehGanho, fmt, somar } from "../lib/financas";
 import { nomePeriodo } from "../lib/periodo";
-import { economiaDoCorte, ehPagamentoDeFatura, lerParcela } from "../lib/previsao";
+import { economiaDoCorte, ehPagamentoDeFatura, lerParcela, metasDoMes, separarPorCategoria } from "../lib/previsao";
+import MetasDoMes from "./MetasDoMes";
 
-function Linha({ nome, detalhe, categoria, conta, valor, lancado, onAbrir }) {
+function Linha({ nome, detalhe, categoria, semCategoria, conta, valor, lancado, onAbrir }) {
   const Caixa = onAbrir ? "button" : "div";
   return (
     <Caixa onClick={onAbrir} className={`w-full text-left flex items-center gap-3 px-4 py-3 border-t border-cinza-850 ${onAbrir ? "hover:bg-cinza-850 transition-colors" : ""}`}>
@@ -11,8 +12,8 @@ function Linha({ nome, detalhe, categoria, conta, valor, lancado, onAbrir }) {
           {nome}{detalhe && <span className="text-xs font-normal text-cinza-300 whitespace-nowrap"> · {detalhe}</span>}
         </div>
         <div className="text-xs text-cinza-300 mt-0.5">
-          <span style={{ color: corDaCategoria(categoria) }}>{categoria || "Sem categoria"}</span>{conta && ` · ${conta}`}
-          {lancado && <span className="text-emerald-400"> · já lançado</span>}
+          {!semCategoria && <span style={{ color: corDaCategoria(categoria) }}>{categoria || "Sem categoria"}</span>}{conta && `${semCategoria ? "" : " · "}${conta}`}
+          {lancado && <span className="text-emerald-400">{(!semCategoria || conta) && " · "}já lançado</span>}
         </div>
       </div>
       <span className="shrink-0 text-sm font-semibold text-cinza-50 tabular-nums">{fmt(valor)}</span>
@@ -21,14 +22,22 @@ function Linha({ nome, detalhe, categoria, conta, valor, lancado, onAbrir }) {
   );
 }
 
-function Grupo({ titulo, linhas, onAdicionar }) {
+function Grupo({ titulo, linhas, onAdicionar, porCategoria }) {
   if (!linhas.length && !onAdicionar) return null;
   return (
     <div className="bg-cinza-900 border border-cinza-800 rounded-2xl overflow-hidden">
       <div className="flex justify-between gap-3 px-4 py-3 text-sm font-semibold text-cinza-50">
         <span>{titulo}</span><span className="tabular-nums">{fmt(somar(linhas))}</span>
       </div>
-      {linhas.map(l => <Linha key={l.id} {...l} />)}
+      {!porCategoria ? linhas.map(l => <Linha key={l.id} {...l} />) : separarPorCategoria(linhas).map(g => (
+        <section key={g.categoria}>
+          <div className="flex justify-between gap-3 px-4 py-2 border-t border-cinza-800 bg-cinza-850/60 text-xs font-semibold">
+            <span style={{ color: corDaCategoria(g.categoria) }}>{g.categoria || "Sem categoria"}</span>
+            <span className="text-cinza-200 tabular-nums">{fmt(g.total)}</span>
+          </div>
+          {g.itens.map(l => <Linha key={l.id} {...l} semCategoria />)}
+        </section>
+      ))}
       {onAdicionar && <button onClick={onAdicionar} className="w-full text-left px-4 py-3 border-t border-cinza-850 text-sm text-roxo-400 hover:bg-cinza-850">+ Adicionar</button>}
     </div>
   );
@@ -59,7 +68,10 @@ export function FaltaCair({ previsao, gasto, dadosAte, edicao }) {
           </div>
         ))}
       </div>
-      <Grupo titulo="Ainda deve cair este mês" linhas={previsao.contas.map(daPrevista(edicao))} />
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
+        <Grupo titulo="Ainda deve cair este mês" linhas={previsao.contas.map(daPrevista(edicao))} />
+        <MetasDoMes {...metasDoMes(previsao)} edicao={edicao} />
+      </div>
     </div>
   );
 }
@@ -113,14 +125,16 @@ export default function RelatorioPrevisao({ periodo, previsao: p, edicao }) {
         )}
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-        <Grupo titulo="Contas fixas" linhas={fixas} onAdicionar={edicao && (() => edicao.nova("fixa"))} />
         <div className="flex flex-col gap-4">
           <Grupo titulo="Ganhos planejados" linhas={p.ganhosPlanejados.map(daPrevista(edicao))} onAdicionar={edicao && (() => edicao.nova("ganho"))} />
-          <Grupo titulo="Dia a dia planejado" linhas={p.orcamentos.map(daPrevista(edicao))} onAdicionar={edicao && (() => edicao.nova("orcamento"))} />
-          <Grupo titulo="Parcelas" linhas={parcelas} />
+          <Grupo titulo="Contas fixas" linhas={fixas} onAdicionar={edicao && (() => edicao.nova("fixa"))} />
+          <Grupo titulo="Compras já lançadas neste mês" linhas={compras} />
+        </div>
+        <div className="flex flex-col gap-4">
+          <MetasDoMes {...metasDoMes(p)} edicao={edicao} />
+          <Grupo titulo="Parcelas" linhas={parcelas} porCategoria />
         </div>
       </div>
-      <Grupo titulo="Compras já lançadas neste mês" linhas={compras} />
       {cortes.length > 0 && (
         <div className="bg-cinza-900 border border-cinza-800 rounded-2xl p-4">
           <div className="text-sm text-cinza-50">Você já cortou <b className="text-emerald-400 tabular-nums">{fmt(somar(cortes.map(c => ({ valor: economiaDoCorte(c) }))))}</b> por mês</div>
