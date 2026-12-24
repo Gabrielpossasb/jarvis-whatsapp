@@ -77,7 +77,7 @@ export default function AbaHistorico({ movs }) {
       <div className="px-4 md:px-6 pt-3 flex gap-2 overflow-x-auto no-scrollbar shrink-0">
         {LOCAIS.map(l => (
           <button key={l.v} onClick={() => setFiltroLocal(l.v)}
-            className={`px-3 py-1 rounded-full text-xs border transition-all whitespace-nowrap shrink-0
+            className={`px-3.5 py-2 sm:px-3 sm:py-1 rounded-full text-xs border transition-all whitespace-nowrap shrink-0
               ${filtroLocal === l.v
                 ? "border-roxo-700 bg-roxo-700/13 text-roxo-400"
                 : "border-cinza-700 text-cinza-200 hover:border-cinza-600"}`}>
@@ -88,7 +88,7 @@ export default function AbaHistorico({ movs }) {
 
       <div className="px-4 md:px-6 pt-2 pb-2 flex gap-2 overflow-x-auto no-scrollbar shrink-0">
         <button onClick={() => setTiposAtivos(new Set())}
-          className={`px-3 py-1 rounded-full text-xs border transition-all whitespace-nowrap shrink-0
+          className={`px-3.5 py-2 sm:px-3 sm:py-1 rounded-full text-xs border transition-all whitespace-nowrap shrink-0
             ${tiposAtivos.size === 0
               ? "border-roxo-700 bg-roxo-700/13 text-roxo-400"
               : "border-cinza-700 text-cinza-200 hover:border-cinza-600"}`}>
@@ -96,7 +96,7 @@ export default function AbaHistorico({ movs }) {
         </button>
         {TIPOS.map(t => (
           <button key={t} onClick={() => toggleTipo(t)}
-            className={`px-3 py-1 rounded-full text-xs border transition-all whitespace-nowrap shrink-0
+            className={`px-3.5 py-2 sm:px-3 sm:py-1 rounded-full text-xs border transition-all whitespace-nowrap shrink-0
               ${tiposAtivos.has(t)
                 ? "border-roxo-700 bg-roxo-700/13 text-roxo-400"
                 : "border-cinza-700 text-cinza-200 hover:border-cinza-600"}`}>

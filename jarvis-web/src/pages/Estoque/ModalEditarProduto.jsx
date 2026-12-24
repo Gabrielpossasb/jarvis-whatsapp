@@ -90,22 +90,22 @@ export default function ModalEditarProduto({ open, produto, onClose, onSalvar, o
   return (
     <Modal open={open} onClose={onClose} align="bottom">
       {produto && (
-        <div className="bg-cinza-900 border border-cinza-700 rounded-2xl w-full max-w-sm mx-auto flex flex-col">
-          <div className="flex items-center justify-between px-5 py-4 border-b border-cinza-800">
+        <div className="bg-cinza-900 border border-cinza-700 rounded-2xl w-full max-w-sm mx-auto flex flex-col max-h-[92dvh]">
+          <div className="flex items-center justify-between px-5 py-4 border-b border-cinza-800 shrink-0">
             <span className="text-sm font-semibold text-cinza-50">Editar produto</span>
-            <button onClick={onClose}
-              className="text-cinza-200 hover:text-cinza-50 transition-colors text-xl leading-none">
+            <button onClick={onClose} aria-label="Fechar"
+              className="p-3 -m-3 text-cinza-200 hover:text-cinza-50 transition-colors text-xl leading-none">
               ✕
             </button>
           </div>
 
-          <div className="px-5 py-5 flex flex-col gap-6">
+          <div className="flex-1 min-h-0 overflow-y-auto px-5 py-5 flex flex-col gap-6">
             <div className="flex gap-3 items-start">
               <div className="shrink-0 flex flex-col items-center gap-1.5">
                 <div className="w-20 h-20 rounded-xl bg-cinza-850 border border-cinza-700 flex items-center justify-center overflow-hidden">
                   <IconeProduto p={{ emoji, icone_url: iconeUrl }} size={44} />
                 </div>
-                <label className={`text-xs font-medium cursor-pointer transition-colors
+                <label className={`text-xs font-medium cursor-pointer py-2.5 -my-1.5 transition-colors
                   ${enviandoIcone ? "text-cinza-350" : "text-roxo-400 hover:text-roxo-300"}`}>
                   {enviandoIcone ? "Enviando..." : "📷 Imagem"}
                   <input type="file" accept="image/*" className="hidden" disabled={enviandoIcone}
@@ -181,7 +181,7 @@ export default function ModalEditarProduto({ open, produto, onClose, onSalvar, o
               const margem = v > 0 ? (lucro / v) * 100 : null;
               return (
                 <div className="-mt-1 px-3 py-2 rounded-lg bg-cinza-850 border border-cinza-800 flex items-center justify-between">
-                  <span className="text-[10px] text-cinza-350">Lucro por {produto.unidade}</span>
+                  <span className="text-xs text-cinza-350">Lucro por {produto.unidade}</span>
                   <span className={`font-mono text-xs font-semibold ${lucro >= 0 ? "text-emerald-400" : "text-red-400"}`}>
                     {fmtMoeda(lucro)}
                     {margem != null && <span className="text-cinza-350 font-normal"> · {fmtPct(margem)}</span>}
@@ -193,21 +193,21 @@ export default function ModalEditarProduto({ open, produto, onClose, onSalvar, o
             <div className="pt-1 border-t border-cinza-800">
               {!confirmandoRemocao ? (
                 <button type="button" onClick={() => setConfirmandoRemocao(true)}
-                  className="mt-3 text-[11px] text-cinza-350 hover:text-red-400 transition-colors">
+                  className="mt-1 py-2.5 text-xs text-cinza-200 hover:text-red-400 transition-colors">
                   🗑 Remover produto
                 </button>
               ) : (
                 <div className="mt-3 flex flex-col gap-2">
-                  <span className="text-[11px] text-red-400">
+                  <span className="text-xs text-red-400">
                     Remover "{nome}"? Sai da lista de estoque — o histórico de movimentações continua.
                   </span>
                   <div className="flex gap-2">
                     <button type="button" onClick={() => setConfirmandoRemocao(false)}
-                      className="flex-1 py-1.5 rounded-lg text-[11px] font-semibold border border-cinza-700 text-cinza-200 hover:border-cinza-600 transition-colors">
+                      className="flex-1 py-2.5 sm:py-1.5 rounded-lg text-xs font-semibold border border-cinza-700 text-cinza-200 hover:border-cinza-600 transition-colors">
                       Cancelar
                     </button>
                     <button type="button" onClick={remover} disabled={salvando}
-                      className="flex-1 py-1.5 rounded-lg text-[11px] font-semibold bg-red-500/80 hover:bg-red-500 disabled:opacity-50 text-white transition-colors">
+                      className="flex-1 py-2.5 sm:py-1.5 rounded-lg text-xs font-semibold bg-red-500/80 hover:bg-red-500 disabled:opacity-50 text-white transition-colors">
                       {salvando ? "Removendo..." : "Sim, remover"}
                     </button>
                   </div>
@@ -216,13 +216,13 @@ export default function ModalEditarProduto({ open, produto, onClose, onSalvar, o
             </div>
           </div>
 
-          <div className="px-5 py-4 border-t border-cinza-800 flex gap-2">
+          <div className="px-5 py-3 sm:py-4 border-t border-cinza-800 shrink-0 flex gap-2">
             <button onClick={onClose}
-              className="flex-1 py-2 rounded-lg text-xs font-semibold border border-cinza-700 text-cinza-200 hover:border-cinza-600 transition-colors">
+              className="flex-1 py-2.5 sm:py-2 rounded-lg text-sm sm:text-xs font-semibold border border-cinza-700 text-cinza-200 hover:border-cinza-600 transition-colors">
               Cancelar
             </button>
             <button onClick={salvar} disabled={salvando}
-              className="flex-1 py-2 bg-roxo-700 hover:bg-roxo-600 disabled:opacity-50 rounded-lg text-xs font-semibold text-white transition-colors">
+              className="flex-1 py-2.5 sm:py-2 bg-roxo-700 hover:bg-roxo-600 disabled:opacity-50 rounded-lg text-sm sm:text-xs font-semibold text-white transition-colors">
               {salvando ? "Salvando..." : "Salvar"}
             </button>
           </div>

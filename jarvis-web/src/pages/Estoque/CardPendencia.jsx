@@ -36,7 +36,7 @@ export default function CardPendencia({ produto: p, pend, onAbrir, onResolver })
         </span>
       </button>
       <button onClick={() => onResolver(p, pend)}
-        className={`shrink-0 rounded-lg border px-2.5 py-2 text-xs font-medium whitespace-nowrap transition-colors ${COR[pend.acao]}`}>
+        className={`shrink-0 rounded-lg border px-2.5 py-2.5 sm:py-2 text-xs font-medium whitespace-nowrap transition-colors ${COR[pend.acao]}`}>
         {rotulo}
       </button>
     </div>

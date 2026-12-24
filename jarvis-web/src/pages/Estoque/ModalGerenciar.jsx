@@ -1,6 +1,7 @@
 import { useState } from "react";
 import Modal from "../../components/Modal";
 import IconeProduto from "./IconeProduto";
+import Quantidade from "./Quantidade";
 import { CATEGORIAS, fmtQtd, fmtMoeda, produtosParaLocal } from "./format";
 import { parsearTexto, resolverProdutosTexto } from "./parseTexto";
 
@@ -90,24 +91,13 @@ export default function ModalGerenciar({ open, produtos, localInicial, tipoInici
     itens: produtosView.filter(p => p.categoria === cat),
   })).filter(g => g.itens.length > 0);
 
-  // Usado tanto na lista de itens adicionados quanto no picker (onde o
-  // primeiro "+" já adiciona o sabor); chegar a 0 remove o item do lote.
-  function adjItem(prodId, delta) {
-    setItens(prev => {
-      const novo = (prev[prodId] || 0) + delta;
-      if (novo <= 0) {
-        const next = { ...prev };
-        delete next[prodId];
-        return next;
-      }
-      return { ...prev, [prodId]: novo };
-    });
-  }
-
-  function removerItem(prodId) {
+  // Usado tanto na lista de itens adicionados quanto no picker; chegar a 0
+  // remove o item do lote.
+  function mudarItem(prodId, quantidade) {
     setItens(prev => {
       const next = { ...prev };
-      delete next[prodId];
+      if (quantidade > 0) next[prodId] = quantidade;
+      else delete next[prodId];
       return next;
     });
   }
@@ -156,64 +146,65 @@ export default function ModalGerenciar({ open, produtos, localInicial, tipoInici
         {/* Header */}
         <div className="flex items-center justify-between px-4 sm:px-5 py-4 border-b border-cinza-800 shrink-0">
           <span className="text-sm font-semibold text-cinza-50">{TITULO[tipo]}</span>
-          <button onClick={onClose}
-            className="text-cinza-200 hover:text-cinza-50 transition-colors text-xl leading-none">
+          <button onClick={onClose} aria-label="Fechar"
+            className="p-3 -m-3 text-cinza-200 hover:text-cinza-50 transition-colors text-xl leading-none">
             ✕
           </button>
         </div>
 
-        {/* Toggle entre freezer e câmara fria — muda quais tipos existem abaixo */}
-        <div className="px-4 sm:px-5 pt-3 shrink-0 flex gap-2">
-          {[["freezer", "🧊 Freezer"], ["camara_fria", "❄️ Câmara fria"]].map(([l, label]) => (
-            <button key={l} onClick={() => trocarLocalModal(l)}
-              className={`flex-1 py-1.5 rounded-lg text-[11px] font-medium border transition-all
-                ${localModal === l
-                  ? "border-roxo-700 bg-roxo-700/13 text-roxo-400"
-                  : "border-cinza-700 text-cinza-200 hover:border-cinza-600"}`}>
-              {label}
-            </button>
-          ))}
-        </div>
-
-        {/* Toggle entre os tipos disponíveis */}
-        <div className="px-4 sm:px-5 py-3 border-b border-cinza-800 shrink-0 flex gap-2">
-          {tipos.map(t => (
-            <button key={t} onClick={() => setTipo(t)}
-              className={`flex-1 py-2 rounded-lg text-xs font-semibold border transition-all
-                ${tipo === t
-                  ? t === "venda" ? "border-red-500 bg-red-500/15 text-red-400"
-                    : t === "transferencia" ? "border-roxo-700 bg-roxo-700/15 text-roxo-400"
-                    : "border-emerald-500 bg-emerald-500/15 text-emerald-400"
-                  : "border-cinza-700 text-cinza-200 hover:border-cinza-600"}`}>
-              <span className="sm:hidden">{LABEL_TIPO_CURTO[t]}</span>
-              <span className="hidden sm:inline">{LABEL_TIPO[t]}</span>
-            </button>
-          ))}
-        </div>
-
-        {/* Nome do cliente — só faz sentido em venda */}
-        {tipo === "venda" && (
-          <div className="px-4 sm:px-5 py-3 border-b border-cinza-800 shrink-0">
-            <input
-              type="text"
-              value={cliente}
-              onChange={e => setCliente(e.target.value)}
-              placeholder="Nome do cliente (opcional)"
-              className="w-full bg-cinza-850 border border-cinza-700 rounded-lg px-3 py-2.5 text-sm text-cinza-50 placeholder-cinza-350 outline-none focus:border-red-500/60 transition-colors"
-            />
-          </div>
-        )}
-
         {/* Corpo: lista de sabores, o picker de quantidades, ou o texto */}
         <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-3">
+          {/* Toggle entre freezer e câmara fria — muda quais tipos existem abaixo */}
+          <div className="flex gap-2">
+            {[["freezer", "🧊 Freezer"], ["camara_fria", "❄️ Câmara fria"]].map(([l, label]) => (
+              <button key={l} onClick={() => trocarLocalModal(l)}
+                className={`flex-1 py-2.5 sm:py-1.5 rounded-lg text-xs font-medium border transition-all
+                  ${localModal === l
+                    ? "border-roxo-700 bg-roxo-700/13 text-roxo-400"
+                    : "border-cinza-700 text-cinza-200 hover:border-cinza-600"}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {/* Toggle entre os tipos disponíveis */}
+          <div className="flex gap-2 mt-2">
+            {tipos.map(t => (
+              <button key={t} onClick={() => setTipo(t)}
+                className={`flex-1 py-2.5 sm:py-2 rounded-lg text-sm sm:text-xs font-semibold border transition-all
+                  ${tipo === t
+                    ? t === "venda" ? "border-red-500 bg-red-500/15 text-red-400"
+                      : t === "transferencia" ? "border-roxo-700 bg-roxo-700/15 text-roxo-400"
+                      : "border-emerald-500 bg-emerald-500/15 text-emerald-400"
+                    : "border-cinza-700 text-cinza-200 hover:border-cinza-600"}`}>
+                <span className="sm:hidden">{LABEL_TIPO_CURTO[t]}</span>
+                <span className="hidden sm:inline">{LABEL_TIPO[t]}</span>
+              </button>
+            ))}
+          </div>
+
+          {/* Nome do cliente — só faz sentido em venda */}
+          {tipo === "venda" && (
+            <div className="mt-3">
+              <input
+                type="text"
+                value={cliente}
+                onChange={e => setCliente(e.target.value)}
+                placeholder="Nome do cliente (opcional)"
+                className="w-full bg-cinza-850 border border-cinza-700 rounded-lg px-3 py-2.5 text-sm text-cinza-50 placeholder-cinza-350 outline-none focus:border-red-500/60 transition-colors"
+              />
+            </div>
+          )}
+
+          <div className="mt-4">
           {modoTexto ? (
             <>
               <div className="flex items-center justify-between mb-2">
-                <span className="text-[10px] text-cinza-200 uppercase tracking-wider">
+                <span className="text-xs text-cinza-200">
                   Uma linha por sabor: <span className="text-roxo-400">Produto — quantidade</span>
                 </span>
                 <button onClick={() => { setModoTexto(false); setTexto(""); }}
-                  className="text-[11px] text-cinza-350 hover:text-cinza-50 transition-colors shrink-0 ml-2">
+                  className="text-xs text-cinza-200 hover:text-cinza-50 transition-colors shrink-0 p-3 -m-3 ml-0">
                   voltar
                 </button>
               </div>
@@ -229,7 +220,7 @@ export default function ModalGerenciar({ open, produtos, localInicial, tipoInici
 
               {resolvidosTxt.length > 0 && (
                 <div className="mt-3">
-                  <div className="text-[10px] text-cinza-200 uppercase tracking-wider mb-2">
+                  <div className="text-xs text-cinza-200 mb-2">
                     {reconhecidosTxt.length} sabor(es) reconhecido(s)
                   </div>
                   <div className="bg-cinza-950/40 border border-cinza-800 rounded-xl overflow-hidden">
@@ -247,7 +238,7 @@ export default function ModalGerenciar({ open, produtos, localInicial, tipoInici
                                   sem impedir: ficar negativo é sinal de que
                                   falta lançar a entrada, não de erro. */}
                               {tipo === "transferencia" && item.quantidade > Number(item.produto.estoque_atual_camara) && (
-                                <div className="text-[10px] text-amber-400">
+                                <div className="text-xs text-amber-400">
                                   câmara fica negativa (tem {fmtQtd(item.produto.estoque_atual_camara, item.produto.unidade)})
                                 </div>
                               )}
@@ -260,16 +251,16 @@ export default function ModalGerenciar({ open, produtos, localInicial, tipoInici
                           <>
                             <div className="flex-1 min-w-0">
                               <div className="text-xs text-cinza-200 truncate">{item.nome}</div>
-                              <div className="text-[10px] text-red-400/70">{item.motivo}</div>
+                              <div className="text-xs text-red-400/70">{item.motivo}</div>
                             </div>
-                            <span className="text-[10px] text-red-400/70 shrink-0">✗</span>
+                            <span className="text-xs text-red-400/70 shrink-0">✗</span>
                           </>
                         )}
                       </div>
                     ))}
                   </div>
                   {naoEncontradosTxt.length > 0 && (
-                    <div className="mt-2 text-[10px] text-cinza-350">
+                    <div className="mt-2 text-xs text-cinza-350">
                       ⚠️ {naoEncontradosTxt.length} não reconhecido(s) serão ignorados
                     </div>
                   )}
@@ -286,7 +277,7 @@ export default function ModalGerenciar({ open, produtos, localInicial, tipoInici
           ) : !pickerAberto ? (
             <>
               {itensAtivos.length === 0 ? (
-                <div className="text-center text-cinza-350 text-sm py-10">
+                <div className="text-center text-cinza-350 text-sm py-6">
                   Nenhum sabor adicionado ainda
                 </div>
               ) : (
@@ -295,48 +286,28 @@ export default function ModalGerenciar({ open, produtos, localInicial, tipoInici
                     const qty = itens[p.id];
                     return (
                       <div key={p.id}
-                        className={`flex items-center gap-3 px-3 py-2.5 ${i < itensAtivos.length - 1 ? "border-b border-cinza-850" : ""}`}>
-                        <IconeProduto p={p} size={28} />
+                        className={`flex items-center gap-2.5 sm:gap-3 px-3 py-2.5 ${i < itensAtivos.length - 1 ? "border-b border-cinza-850" : ""}`}>
+                        <span className="shrink-0 max-[359px]:hidden"><IconeProduto p={p} size={28} /></span>
                         <div className="flex-1 min-w-0">
-                          <div className="text-xs font-medium text-cinza-50 truncate">{p.nome}</div>
-                          <div className="text-[10px] text-cinza-350 mt-0.5">
+                          <div className="text-sm sm:text-xs font-medium text-cinza-50 leading-tight break-words">{p.nome}</div>
+                          <div className="text-xs text-cinza-350 mt-0.5">
                             {fmtQtd(p.estoque_atual, p.unidade)}
                             {/* Transferência não movimenta dinheiro — só
                                 realoca entre câmara e freezer. Mostrar um
                                 valor aqui sugeria o contrário. */}
                             {p.preco && tipo !== "transferencia" && (
-                              <span className={`ml-2 ${tipo === "venda" ? "text-red-400/80" : "text-emerald-400/80"}`}>
+                              <span className={`ml-2 whitespace-nowrap ${tipo === "venda" ? "text-red-400/80" : "text-emerald-400/80"}`}>
                                 = {fmtMoeda(qty * p.preco)}
                               </span>
                             )}
                           </div>
                           {tipo === "transferencia" && qty > Number(p.estoque_atual_camara) && (
-                            <div className="text-[10px] text-amber-400 mt-0.5">
+                            <div className="text-xs text-amber-400 mt-0.5">
                               câmara fica negativa (tem {fmtQtd(p.estoque_atual_camara, p.unidade)})
                             </div>
                           )}
                         </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            onClick={() => adjItem(p.id, -1)}
-                            className="w-7 h-7 flex items-center justify-center rounded-lg border border-cinza-700 text-cinza-200 hover:border-cinza-500 hover:text-cinza-50 transition-colors text-sm font-bold">
-                            −
-                          </button>
-                          <div className="w-8 text-center text-sm font-semibold text-cinza-50">
-                            {qty}
-                          </div>
-                          <button
-                            onClick={() => adjItem(p.id, 1)}
-                            className="w-7 h-7 flex items-center justify-center rounded-lg border border-cinza-700 text-cinza-200 hover:border-cinza-500 hover:text-cinza-50 transition-colors text-sm font-bold">
-                            +
-                          </button>
-                          <button
-                            onClick={() => removerItem(p.id)}
-                            title="Remover"
-                            className="ml-1 w-6 h-6 flex items-center justify-center rounded-lg text-cinza-350 hover:text-red-400 hover:bg-red-500/10 transition-colors text-xs">
-                            ✕
-                          </button>
-                        </div>
+                        <Quantidade nome={p.nome} valor={qty} onChange={n => mudarItem(p.id, n)} />
                       </div>
                     );
                   })}
@@ -356,44 +327,29 @@ export default function ModalGerenciar({ open, produtos, localInicial, tipoInici
             </>
           ) : (
             <>
-              <div className="flex items-center justify-between mb-3 sticky top-0 bg-cinza-900 py-1 z-10">
+              <div className="flex items-center justify-between mb-3 sticky -top-3 bg-cinza-900 py-2 z-10">
                 <span className="text-xs text-cinza-200">Ajuste as quantidades</span>
                 <button onClick={() => setPickerAberto(false)}
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-roxo-700 hover:bg-roxo-600 text-white transition-colors">
+                  className="px-4 py-2.5 sm:px-3 sm:py-1.5 rounded-lg text-xs font-semibold bg-roxo-700 hover:bg-roxo-600 text-white transition-colors">
                   Concluir
                 </button>
               </div>
               {porCategoria.map(({ cat, itens: itensCat }) => (
                 <div key={cat} className="mb-4">
-                  <div className="text-[10px] text-cinza-350 tracking-widest font-medium px-1 mb-2 uppercase">{cat}</div>
+                  <div className="text-xs text-cinza-350 tracking-widest font-medium px-1 mb-2 uppercase">{cat}</div>
                   <div className="bg-cinza-950/40 border border-cinza-800 rounded-xl overflow-hidden">
                     {itensCat.map((p, i) => {
                       const qty = itens[p.id] || 0;
                       return (
                         <div key={p.id}
-                          className={`flex items-center gap-3 px-3 py-2.5 transition-colors
+                          className={`flex items-center gap-2.5 sm:gap-3 px-3 py-2.5 transition-colors
                             ${qty > 0 ? "bg-roxo-700/10" : ""}
                             ${i < itensCat.length - 1 ? "border-b border-cinza-850" : ""}`}>
-                          <IconeProduto p={p} size={28} />
-                          <span className={`flex-1 text-xs truncate ${qty > 0 ? "text-roxo-400 font-medium" : "text-cinza-50"}`}>
+                          <span className="shrink-0 max-[359px]:hidden"><IconeProduto p={p} size={28} /></span>
+                          <span className={`flex-1 min-w-0 text-sm sm:text-xs leading-tight break-words ${qty > 0 ? "text-roxo-400 font-medium" : "text-cinza-50"}`}>
                             {p.nome}
                           </span>
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              onClick={() => adjItem(p.id, -1)}
-                              disabled={qty === 0}
-                              className="w-7 h-7 flex items-center justify-center rounded-lg border border-cinza-700 text-cinza-200 hover:border-cinza-500 hover:text-cinza-50 disabled:opacity-30 transition-colors text-sm font-bold">
-                              −
-                            </button>
-                            <div className="w-6 text-center text-xs font-semibold text-cinza-50">
-                              {qty || "—"}
-                            </div>
-                            <button
-                              onClick={() => adjItem(p.id, 1)}
-                              className="w-7 h-7 flex items-center justify-center rounded-lg border border-cinza-700 text-cinza-200 hover:border-cinza-500 hover:text-cinza-50 transition-colors text-sm font-bold">
-                              +
-                            </button>
-                          </div>
+                          <Quantidade nome={p.nome} valor={qty} onChange={n => mudarItem(p.id, n)} />
                         </div>
                       );
                     })}
@@ -402,6 +358,7 @@ export default function ModalGerenciar({ open, produtos, localInicial, tipoInici
               ))}
             </>
           )}
+          </div>
         </div>
 
         {/* Footer: resumo + ações */}
@@ -421,7 +378,7 @@ export default function ModalGerenciar({ open, produtos, localInicial, tipoInici
           )}
           <div className="flex gap-2">
             <button onClick={onClose}
-              className="flex-1 py-2 rounded-lg text-xs font-semibold border border-cinza-700 text-cinza-200 hover:border-cinza-600 transition-colors">
+              className="flex-1 py-2.5 sm:py-2 rounded-lg text-sm sm:text-xs font-semibold border border-cinza-700 text-cinza-200 hover:border-cinza-600 transition-colors">
               Cancelar
             </button>
             {/* No modo texto o caminho é "Adicionar à lista" primeiro; deixar
@@ -430,7 +387,7 @@ export default function ModalGerenciar({ open, produtos, localInicial, tipoInici
             <button
               onClick={registrar}
               disabled={salvando || itensAtivos.length === 0 || modoTexto}
-              className={`flex-1 py-2 rounded-lg text-xs font-semibold disabled:opacity-40 text-white transition-colors
+              className={`flex-1 py-2.5 sm:py-2 rounded-lg text-sm sm:text-xs font-semibold disabled:opacity-40 text-white transition-colors
                 ${tipo === "venda" ? "bg-red-500/80 hover:bg-red-500"
                   : tipo === "transferencia" ? "bg-roxo-700 hover:bg-roxo-600"
                   : "bg-emerald-500/80 hover:bg-emerald-500"}`}>

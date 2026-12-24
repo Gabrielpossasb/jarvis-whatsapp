@@ -80,22 +80,22 @@ export default function ModalMovimentacao({ open, produto, tipoInicial = "venda"
     <Modal open={open} onClose={onClose} align="bottom">
       {produto && (
         <div className="bg-cinza-900 border border-cinza-700 rounded-2xl w-full max-w-sm mx-auto flex flex-col max-h-[92dvh]">
-          <div className="flex items-center justify-between px-5 py-4 border-b border-cinza-800">
+          <div className="flex items-center justify-between px-5 py-4 border-b border-cinza-800 shrink-0">
             <div className="flex items-center gap-3 min-w-0">
               <IconeProduto p={produto} size={48} />
               <div className="min-w-0">
                 <div className="text-sm font-semibold text-cinza-50 leading-tight break-words">{produto.nome}</div>
-                <div className="text-[11px] text-cinza-200 mt-1">
+                <div className="text-xs text-cinza-200 mt-1">
                   Freezer {fmtQtd(produto.estoque_atual, produto.unidade)} · Câmara {fmtQtd(produto.estoque_atual_camara, produto.unidade)}
                 </div>
-                <div className="text-[11px] text-cinza-300 mt-0.5">
+                <div className="text-xs text-cinza-300 mt-0.5">
                   {fmtMoeda(produto.preco) && <>{fmtMoeda(produto.preco)}/{produto.unidade} · </>}
-                  <button onClick={() => onEditar(produto)} className="text-roxo-400 hover:underline">Editar produto</button>
+                  <button onClick={() => onEditar(produto)} className="text-roxo-400 hover:underline py-2.5 -my-2.5">Editar produto</button>
                 </div>
               </div>
             </div>
             <button onClick={onClose} aria-label="Fechar"
-              className="self-start text-cinza-200 hover:text-cinza-50 transition-colors text-xl leading-none">
+              className="self-start p-3 -m-3 text-cinza-200 hover:text-cinza-50 transition-colors text-xl leading-none">
               ✕
             </button>
           </div>
@@ -105,7 +105,7 @@ export default function ModalMovimentacao({ open, produto, tipoInicial = "venda"
             <div className="grid grid-cols-2 gap-2.5">
               {TIPOS.map(t => (
                 <button key={t} onClick={() => setTipoMov(t)}
-                  className={`py-2.5 rounded-lg text-xs font-semibold border transition-all
+                  className={`py-2.5 rounded-lg text-sm sm:text-xs font-semibold border transition-all
                     ${tipoMov === t ? COR_TIPO[t] : "border-cinza-700 text-cinza-200 hover:border-cinza-600"}`}>
                   {TIPO_LABEL[t]}
                 </button>
@@ -117,7 +117,7 @@ export default function ModalMovimentacao({ open, produto, tipoInicial = "venda"
                 <span className="text-xs text-cinza-200 shrink-0">Sai de</span>
                 {[["freezer", "Freezer"], ["camara_fria", "Câmara"]].map(([l, label]) => (
                   <button key={l} onClick={() => setSaida(l)}
-                    className={`flex-1 py-1.5 rounded-lg text-xs font-medium border transition-all
+                    className={`flex-1 py-2.5 sm:py-1.5 rounded-lg text-xs font-medium border transition-all
                       ${saida === l
                         ? "border-roxo-700 bg-roxo-700/13 text-roxo-400"
                         : "border-cinza-700 text-cinza-200 hover:border-cinza-600"}`}>
@@ -152,7 +152,7 @@ export default function ModalMovimentacao({ open, produto, tipoInicial = "venda"
                 </button>
               </div>
               {tipoMov === "transferencia" && (
-                <div className={`mt-2 text-[10px] ${excedeCamara ? "text-amber-400" : "text-cinza-350"}`}>
+                <div className={`mt-2 text-xs ${excedeCamara ? "text-amber-400" : "text-cinza-350"}`}>
                   Disponível na câmara: {fmtQtd(produto.estoque_atual_camara, produto.unidade)}
                   {excedeCamara && " · a câmara vai ficar negativa"}
                 </div>
@@ -182,13 +182,13 @@ export default function ModalMovimentacao({ open, produto, tipoInicial = "venda"
             </div>
           </div>
 
-          <div className="px-5 py-4 border-t border-cinza-800 flex gap-2">
+          <div className="px-5 py-3 sm:py-4 border-t border-cinza-800 shrink-0 flex gap-2">
             <button onClick={onClose}
-              className="flex-1 py-2 rounded-lg text-xs font-semibold border border-cinza-700 text-cinza-200 hover:border-cinza-600 transition-colors">
+              className="flex-1 py-2.5 sm:py-2 rounded-lg text-sm sm:text-xs font-semibold border border-cinza-700 text-cinza-200 hover:border-cinza-600 transition-colors">
               Cancelar
             </button>
             <button onClick={registrar} disabled={salvando || !quantidade || Number(quantidade) <= 0}
-              className="flex-1 py-2 bg-roxo-700 hover:bg-roxo-600 disabled:opacity-50 rounded-lg text-xs font-semibold text-white transition-colors">
+              className="flex-1 py-2.5 sm:py-2 bg-roxo-700 hover:bg-roxo-600 disabled:opacity-50 rounded-lg text-sm sm:text-xs font-semibold text-white transition-colors">
               {salvando ? "Salvando..." : "Registrar"}
             </button>
           </div>

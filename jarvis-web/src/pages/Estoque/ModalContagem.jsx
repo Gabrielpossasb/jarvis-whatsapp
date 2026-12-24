@@ -106,51 +106,49 @@ export default function ModalContagem({ open, produtos, localInicial, onClose, o
       <div className="bg-cinza-900 border border-cinza-700 rounded-2xl w-full max-w-lg mx-auto flex flex-col max-h-[88vh] sm:max-h-[75vh]">
         {/* Header */}
         <div className="flex items-center justify-between px-4 sm:px-5 py-4 border-b border-cinza-800 shrink-0">
-          <div>
-            <div className="text-sm font-semibold text-cinza-50">Contagem de Estoque</div>
-            <div className="flex gap-1.5 mt-1.5">
-              {[["freezer", "🧊 Freezer"], ["camara_fria", "❄️ Câmara fria"]].map(([l, label]) => (
-                <button key={l} onClick={() => trocarLocalModal(l)}
-                  className={`px-2.5 py-0.5 rounded-md text-[10px] font-medium border transition-all
-                    ${localModal === l
-                      ? "border-roxo-700 bg-roxo-700/13 text-roxo-400"
-                      : "border-cinza-700 text-cinza-200 hover:border-cinza-600"}`}>
-                  {label}
-                </button>
-              ))}
-            </div>
-            <div className="flex gap-1.5 mt-1.5">
-              {["formulario", "texto"].map(a => (
-                <button key={a} onClick={() => setAba(a)}
-                  className={`px-2.5 py-0.5 rounded-md text-[10px] font-medium border transition-all
-                    ${aba === a
-                      ? "border-roxo-700 bg-roxo-700/13 text-roxo-400"
-                      : "border-cinza-700 text-cinza-200 hover:border-cinza-600"}`}>
-                  {a === "formulario" ? "📋 Formulário" : "📝 Texto"}
-                </button>
-              ))}
-            </div>
-          </div>
-          <button onClick={onClose}
-            className="text-cinza-200 hover:text-cinza-50 transition-colors text-xl leading-none">
+          <span className="text-sm font-semibold text-cinza-50">Contagem de Estoque</span>
+          <button onClick={onClose} aria-label="Fechar"
+            className="p-3 -m-3 text-cinza-200 hover:text-cinza-50 transition-colors text-xl leading-none">
             ✕
           </button>
         </div>
 
         {/* Corpo */}
         <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-3">
+          <div className="flex gap-2 mb-2">
+            {[["freezer", "🧊 Freezer"], ["camara_fria", "❄️ Câmara fria"]].map(([v, label]) => (
+              <button key={v} onClick={() => trocarLocalModal(v)}
+                className={`flex-1 py-2.5 sm:py-1.5 rounded-lg text-xs font-medium border transition-all
+                  ${localModal === v
+                    ? "border-roxo-700 bg-roxo-700/13 text-roxo-400"
+                    : "border-cinza-700 text-cinza-200 hover:border-cinza-600"}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="flex gap-2 mb-4">
+            {[["formulario", "📋 Formulário"], ["texto", "📝 Texto"]].map(([v, label]) => (
+              <button key={v} onClick={() => setAba(v)}
+                className={`flex-1 py-2.5 sm:py-1.5 rounded-lg text-xs font-medium border transition-all
+                  ${aba === v
+                    ? "border-roxo-700 bg-roxo-700/13 text-roxo-400"
+                    : "border-cinza-700 text-cinza-200 hover:border-cinza-600"}`}>
+                {label}
+              </button>
+            ))}
+          </div>
           {aba === "formulario" ? (
             <>
               {alteradosForm.length > 0 && (
-                <div className="mb-3 -mt-1 px-3 py-1.5 rounded-lg bg-sky-500/10 border border-sky-500/20">
-                  <span className="text-[11px] text-sky-400">
+                <div className="mb-3 px-3 py-1.5 rounded-lg bg-sky-500/10 border border-sky-500/20">
+                  <span className="text-xs text-sky-400">
                     {alteradosForm.length} produto(s) com valor diferente do atual
                   </span>
                 </div>
               )}
               {porCategoria.map(({ cat, itens }) => (
                 <div key={cat} className="mb-4">
-                  <div className="text-[10px] text-cinza-350 tracking-widest font-medium px-1 mb-2 uppercase">{cat}</div>
+                  <div className="text-xs text-cinza-350 tracking-widest font-medium px-1 mb-2 uppercase">{cat}</div>
                   <div className="bg-cinza-950/40 border border-cinza-800 rounded-xl overflow-hidden">
                     {itens.map((p, i) => {
                       const val = contagens[p.id] ?? "";
@@ -164,8 +162,8 @@ export default function ModalContagem({ open, produtos, localInicial, onClose, o
                           <div className="flex-1 min-w-0 flex items-center gap-2">
                             <IconeProduto p={p} size={26} />
                             <div className="min-w-0">
-                              <div className="text-xs text-cinza-50 truncate">{p.nome}</div>
-                              <div className="text-[10px] text-cinza-350 mt-0.5">
+                              <div className="text-sm sm:text-xs text-cinza-50 leading-tight break-words">{p.nome}</div>
+                              <div className="text-xs text-cinza-350 mt-0.5">
                                 atual: {fmtQtd(p.estoque_atual, p.unidade)}
                                 {mudou && (
                                   <span className={`ml-2 font-medium ${novoVal > Number(p.estoque_atual) ? "text-emerald-400" : "text-red-400"}`}>
@@ -184,10 +182,10 @@ export default function ModalContagem({ open, produtos, localInicial, onClose, o
                               value={val}
                               onChange={e => setContagens(prev => ({ ...prev, [p.id]: e.target.value }))}
                               placeholder={Number(p.estoque_atual).toLocaleString("pt-BR", { minimumFractionDigits: 1 })}
-                              className={`w-20 text-right bg-cinza-850 border rounded-lg px-2 py-1.5 text-xs text-cinza-50 placeholder-cinza-300 outline-none transition-colors
+                              className={`w-20 text-right bg-cinza-850 border rounded-lg px-2 py-2 sm:py-1.5 text-xs text-cinza-50 placeholder-cinza-300 outline-none transition-colors
                                 ${mudou ? "border-sky-500/60 focus:border-sky-400" : "border-cinza-700 focus:border-roxo-700"}`}
                             />
-                            <span className="text-[10px] text-cinza-350 w-4">{p.unidade}</span>
+                            <span className="text-xs text-cinza-350 w-4">{p.unidade}</span>
                           </div>
                         </div>
                       );
@@ -199,7 +197,7 @@ export default function ModalContagem({ open, produtos, localInicial, onClose, o
           ) : (
             <div className="flex flex-col gap-4">
               <div>
-                <div className="text-[10px] text-cinza-200 uppercase tracking-wider mb-2">
+                <div className="text-xs text-cinza-200 mb-2">
                   Cole ou digite a lista no formato: <span className="text-roxo-400">Produto — quantidade kg/un</span>
                 </div>
                 <textarea
@@ -213,7 +211,7 @@ export default function ModalContagem({ open, produtos, localInicial, onClose, o
 
               {itensTxt.length > 0 && (
                 <div>
-                  <div className="text-[10px] text-cinza-200 uppercase tracking-wider mb-2">
+                  <div className="text-xs text-cinza-200 mb-2">
                     Preview — {alteradosTxt.length} produto(s) serão atualizados
                   </div>
                   <div className="bg-cinza-950/40 border border-cinza-800 rounded-xl overflow-hidden">
@@ -226,7 +224,7 @@ export default function ModalContagem({ open, produtos, localInicial, onClose, o
                             <IconeProduto p={item.produto} size={26} />
                             <div className="flex-1 min-w-0">
                               <div className="text-xs text-cinza-50 truncate">{item.produto.nome}</div>
-                              <div className="text-[10px] text-cinza-350">
+                              <div className="text-xs text-cinza-350">
                                 {fmtQtd(item.produto.estoque_atual, item.produto.unidade)}
                                 {item.quantidade !== Number(item.produto.estoque_atual) && (
                                   <span className={`ml-2 font-medium ${item.quantidade > Number(item.produto.estoque_atual) ? "text-emerald-400" : "text-red-400"}`}>
@@ -238,22 +236,22 @@ export default function ModalContagem({ open, produtos, localInicial, onClose, o
                                 )}
                               </div>
                             </div>
-                            <span className="text-[10px] text-emerald-400/70 shrink-0">✓</span>
+                            <span className="text-xs text-emerald-400/70 shrink-0">✓</span>
                           </>
                         ) : (
                           <>
                             <div className="flex-1 min-w-0">
                               <div className="text-xs text-cinza-200 truncate">{item.nome}</div>
-                              <div className="text-[10px] text-red-400/70">{item.motivo}</div>
+                              <div className="text-xs text-red-400/70">{item.motivo}</div>
                             </div>
-                            <span className="text-[10px] text-red-400/70 shrink-0">✗</span>
+                            <span className="text-xs text-red-400/70 shrink-0">✗</span>
                           </>
                         )}
                       </div>
                     ))}
                   </div>
                   {naoEncontradosTxt.length > 0 && (
-                    <div className="mt-2 text-[10px] text-cinza-350">
+                    <div className="mt-2 text-xs text-cinza-350">
                       ⚠️ {naoEncontradosTxt.length} produto(s) não reconhecido(s) serão ignorados
                     </div>
                   )}
@@ -266,13 +264,13 @@ export default function ModalContagem({ open, produtos, localInicial, onClose, o
         {/* Footer */}
         <div className="px-4 sm:px-5 py-4 border-t border-cinza-800 shrink-0 flex gap-2">
           <button onClick={onClose}
-            className="flex-1 py-2 rounded-lg text-xs font-semibold border border-cinza-700 text-cinza-200 hover:border-cinza-600 transition-colors">
+            className="flex-1 py-2.5 sm:py-2 rounded-lg text-sm sm:text-xs font-semibold border border-cinza-700 text-cinza-200 hover:border-cinza-600 transition-colors">
             Cancelar
           </button>
           <button
             onClick={aba === "formulario" ? salvarFormulario : salvarTexto}
             disabled={salvando}
-            className="flex-1 py-2 rounded-lg text-xs font-semibold bg-roxo-700 hover:bg-roxo-600 disabled:opacity-50 text-white transition-colors">
+            className="flex-1 py-2.5 sm:py-2 rounded-lg text-sm sm:text-xs font-semibold bg-roxo-700 hover:bg-roxo-600 disabled:opacity-50 text-white transition-colors">
             {salvando ? "Salvando..." : "Salvar"}
           </button>
         </div>

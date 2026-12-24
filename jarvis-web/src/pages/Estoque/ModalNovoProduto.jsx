@@ -92,8 +92,8 @@ export default function ModalNovoProduto({ open, onClose, onCriar, showToast }) 
       <div className="bg-cinza-900 border border-cinza-700 rounded-2xl w-full max-w-sm mx-auto flex flex-col max-h-[88vh] sm:max-h-[80vh]">
         <div className="flex items-center justify-between px-5 py-4 border-b border-cinza-800 shrink-0">
           <span className="text-sm font-semibold text-cinza-50">Novo produto</span>
-          <button onClick={onClose}
-            className="text-cinza-200 hover:text-cinza-50 transition-colors text-xl leading-none">
+          <button onClick={onClose} aria-label="Fechar"
+            className="p-3 -m-3 text-cinza-200 hover:text-cinza-50 transition-colors text-xl leading-none">
             ✕
           </button>
         </div>
@@ -104,7 +104,7 @@ export default function ModalNovoProduto({ open, onClose, onCriar, showToast }) 
               <div className="w-20 h-20 rounded-xl bg-cinza-850 border border-cinza-700 flex items-center justify-center overflow-hidden">
                 <IconeProduto p={{ emoji, icone_url: iconeUrl }} size={44} />
               </div>
-              <label className={`text-xs font-medium cursor-pointer transition-colors
+              <label className={`text-xs font-medium cursor-pointer py-2.5 -my-1.5 transition-colors
                 ${enviandoIcone ? "text-cinza-350" : "text-roxo-400 hover:text-roxo-300"}`}>
                 {enviandoIcone ? "Enviando..." : "📷 Imagem"}
                 <input type="file" accept="image/*" className="hidden" disabled={enviandoIcone}
@@ -138,7 +138,7 @@ export default function ModalNovoProduto({ open, onClose, onCriar, showToast }) 
             <div className="mt-2 flex flex-wrap gap-1.5">
               {CATEGORIAS.map(c => (
                 <button key={c} type="button" onClick={() => setCategoria(c)}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium border transition-all
+                  className={`px-3 py-2.5 sm:px-2.5 sm:py-1.5 rounded-lg text-xs font-medium border transition-all
                     ${categoria === c
                       ? "border-roxo-700 bg-roxo-700/15 text-roxo-400"
                       : "border-cinza-700 text-cinza-200 hover:border-cinza-600"}`}>
@@ -153,7 +153,7 @@ export default function ModalNovoProduto({ open, onClose, onCriar, showToast }) 
             <div className="mt-2 flex gap-2">
               {["kg", "un"].map(u => (
                 <button key={u} type="button" onClick={() => setUnidade(u)}
-                  className={`flex-1 py-2 rounded-lg text-xs font-semibold border transition-all
+                  className={`flex-1 py-2.5 sm:py-2 rounded-lg text-sm sm:text-xs font-semibold border transition-all
                     ${unidade === u
                       ? "border-roxo-700 bg-roxo-700/15 text-roxo-400"
                       : "border-cinza-700 text-cinza-200 hover:border-cinza-600"}`}>
@@ -197,11 +197,11 @@ export default function ModalNovoProduto({ open, onClose, onCriar, showToast }) 
 
         <div className="px-5 py-4 border-t border-cinza-800 shrink-0 flex gap-2">
           <button onClick={onClose}
-            className="flex-1 py-2 rounded-lg text-xs font-semibold border border-cinza-700 text-cinza-200 hover:border-cinza-600 transition-colors">
+            className="flex-1 py-2.5 sm:py-2 rounded-lg text-sm sm:text-xs font-semibold border border-cinza-700 text-cinza-200 hover:border-cinza-600 transition-colors">
             Cancelar
           </button>
           <button onClick={criar} disabled={salvando || !nome.trim()}
-            className="flex-1 py-2 bg-roxo-700 hover:bg-roxo-600 disabled:opacity-50 rounded-lg text-xs font-semibold text-white transition-colors">
+            className="flex-1 py-2.5 sm:py-2 bg-roxo-700 hover:bg-roxo-600 disabled:opacity-50 rounded-lg text-sm sm:text-xs font-semibold text-white transition-colors">
             {salvando ? "Criando..." : "Criar produto"}
           </button>
         </div>

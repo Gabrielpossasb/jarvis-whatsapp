@@ -146,7 +146,7 @@ export default function AbaProdutos({ produtos, onEditar, onNovo }) {
       <div className="px-4 md:px-6 pt-5 pb-3 flex items-center justify-between gap-3 shrink-0">
         <h2 className="text-sm font-semibold text-cinza-100">{produtos.length} produtos</h2>
         <button onClick={onNovo}
-          className="text-xs font-medium px-3 py-2 rounded-lg border border-roxo-700/50 text-roxo-400 hover:bg-roxo-700/13 transition-colors">
+          className="text-xs font-medium px-3 py-2.5 sm:py-2 rounded-lg border border-roxo-700/50 text-roxo-400 hover:bg-roxo-700/13 transition-colors">
           ＋ Novo produto
         </button>
       </div>
@@ -154,7 +154,7 @@ export default function AbaProdutos({ produtos, onEditar, onNovo }) {
       <div className="px-4 md:px-6 pb-3 flex gap-2 overflow-x-auto no-scrollbar shrink-0">
         {[["categoria", "Por categoria"], ["margem", "Maior margem"], ["lucro", "Maior lucro"], ["estoque", "Maior estoque"]].map(([v, label]) => (
           <button key={v} onClick={() => setOrdem(v)}
-            className={`px-3 py-1 rounded-full text-xs border transition-all whitespace-nowrap shrink-0
+            className={`px-3.5 py-2 sm:px-3 sm:py-1 rounded-full text-xs border transition-all whitespace-nowrap shrink-0
               ${ordem === v
                 ? "border-roxo-700 bg-roxo-700/13 text-roxo-400"
                 : "border-cinza-700 text-cinza-200 hover:border-cinza-600"}`}>

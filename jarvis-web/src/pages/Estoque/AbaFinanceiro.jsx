@@ -47,9 +47,9 @@ function apurar(lancamentos) {
 function Card({ label, valor, cor, sub }) {
   return (
     <div className="bg-cinza-900 border border-cinza-800 rounded-xl px-2.5 sm:px-3 py-2 sm:py-2.5 min-w-0">
-      <div className="text-[9px] text-cinza-350 mb-1 leading-tight">{label}</div>
-      <div className={`font-mono tabular-nums text-xs md:text-sm font-medium truncate ${cor}`}>{valor}</div>
-      {sub && <div className="text-[9px] text-cinza-350 mt-0.5 truncate">{sub}</div>}
+      <div className="text-xs sm:text-[11px] text-cinza-200 mb-1 leading-tight">{label}</div>
+      <div className={`tabular-nums text-base md:text-sm font-semibold truncate ${cor}`}>{valor}</div>
+      {sub && <div className="text-[11px] text-cinza-300 mt-0.5 truncate">{sub}</div>}
     </div>
   );
 }
@@ -102,10 +102,10 @@ export default function AbaFinanceiro({ lancamentos, onNovaDespesa, onEditar }) 
       <div className="flex-1 flex flex-col items-center justify-center gap-3 px-6">
         <div className="text-cinza-350 text-sm text-center">
           Nenhum lançamento ainda.<br />
-          <span className="text-[11px]">Vendas e compras aparecem aqui sozinhas quando você registra no estoque.</span>
+          <span className="text-xs">Vendas e compras aparecem aqui sozinhas quando você registra no estoque.</span>
         </div>
         <button onClick={onNovaDespesa}
-          className="px-4 py-2 rounded-lg text-xs font-semibold bg-roxo-700 hover:bg-roxo-600 text-white transition-colors">
+          className="px-4 py-2.5 rounded-lg text-xs font-semibold bg-roxo-700 hover:bg-roxo-600 text-white transition-colors">
           + Lançar despesa
         </button>
       </div>
@@ -118,7 +118,7 @@ export default function AbaFinanceiro({ lancamentos, onNovaDespesa, onEditar }) 
       <div className="px-4 md:px-6 pt-3 flex gap-2 overflow-x-auto no-scrollbar shrink-0">
         {meses.map(m => (
           <button key={m} onClick={() => setMesSel(m)}
-            className={`px-3 py-1 rounded-full text-xs border transition-all whitespace-nowrap shrink-0
+            className={`px-3.5 py-2 sm:px-3 sm:py-1 rounded-full text-xs border transition-all whitespace-nowrap shrink-0
               ${mesAtivo === m
                 ? "border-roxo-700 bg-roxo-700/13 text-roxo-400"
                 : "border-cinza-700 text-cinza-200 hover:border-cinza-600"}`}>
@@ -141,18 +141,18 @@ export default function AbaFinanceiro({ lancamentos, onNovaDespesa, onEditar }) 
 
         {/* Caixa — leitura separada do lucro (ver comentário em apurar) */}
         <div className="flex items-center justify-between bg-cinza-900 border border-cinza-800 rounded-xl px-3 py-2 mb-3">
-          <span className="text-[10px] text-cinza-350">
+          <span className="text-xs text-cinza-200">
             💵 Caixa do mês
             <span className="hidden sm:inline"> — entrou {fmtMoeda(a.receita)}, saiu {fmtMoeda(a.totalCompras + a.totalDespesas)} (compras + despesas)</span>
           </span>
-          <span className={`font-mono text-xs font-semibold ${a.caixa >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+          <span className={`tabular-nums text-sm font-semibold ${a.caixa >= 0 ? "text-emerald-400" : "text-red-400"}`}>
             {fmtMoeda(a.caixa)}
           </span>
         </div>
 
         {a.vendasSemCusto > 0 && (
           <div className="mb-3 px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/20">
-            <span className="text-[11px] text-amber-400">
+            <span className="text-xs text-amber-400">
               ⚠️ {a.vendasSemCusto} venda(s) de produto sem preço de compra — o lucro está superestimado.
             </span>
           </div>
@@ -165,7 +165,7 @@ export default function AbaFinanceiro({ lancamentos, onNovaDespesa, onEditar }) 
         <div className="flex gap-2 items-center mb-2">
           <div className="flex gap-2 items-center overflow-x-auto no-scrollbar flex-1 min-w-0">
             <button onClick={() => setTiposAtivos(new Set())}
-              className={`px-3 py-1 rounded-full text-xs border transition-all whitespace-nowrap shrink-0
+              className={`px-3.5 py-2 sm:px-3 sm:py-1 rounded-full text-xs border transition-all whitespace-nowrap shrink-0
                 ${tiposAtivos.size === 0
                   ? "border-roxo-700 bg-roxo-700/13 text-roxo-400"
                   : "border-cinza-700 text-cinza-200 hover:border-cinza-600"}`}>
@@ -173,7 +173,7 @@ export default function AbaFinanceiro({ lancamentos, onNovaDespesa, onEditar }) 
             </button>
             {TIPOS.map(t => (
               <button key={t} onClick={() => toggleTipo(t)}
-                className={`px-3 py-1 rounded-full text-xs border transition-all whitespace-nowrap shrink-0
+                className={`px-3.5 py-2 sm:px-3 sm:py-1 rounded-full text-xs border transition-all whitespace-nowrap shrink-0
                   ${tiposAtivos.has(t)
                     ? "border-roxo-700 bg-roxo-700/13 text-roxo-400"
                     : "border-cinza-700 text-cinza-200 hover:border-cinza-600"}`}>
@@ -182,7 +182,7 @@ export default function AbaFinanceiro({ lancamentos, onNovaDespesa, onEditar }) 
             ))}
           </div>
           <button onClick={onNovaDespesa}
-            className="px-3 py-1.5 sm:py-1 rounded-full text-xs font-semibold bg-roxo-700/10 border border-roxo-700/30 text-roxo-400 hover:bg-roxo-700/20 transition-colors whitespace-nowrap shrink-0">
+            className="px-3.5 py-2 sm:px-3 sm:py-1 rounded-full text-xs font-semibold bg-roxo-700/10 border border-roxo-700/30 text-roxo-400 hover:bg-roxo-700/20 transition-colors whitespace-nowrap shrink-0">
             + Despesa
           </button>
         </div>
@@ -194,20 +194,19 @@ export default function AbaFinanceiro({ lancamentos, onNovaDespesa, onEditar }) 
           <div className="bg-cinza-900 border border-cinza-800 rounded-xl overflow-hidden">
             {visiveis.map((l, i) => (
               <button key={l.id} onClick={() => onEditar(l)}
-                className={`w-full flex items-center gap-2 sm:gap-3 px-3 sm:px-4 py-2.5 text-left hover:bg-cinza-850 transition-colors
+                className={`w-full flex items-center gap-3 px-3 sm:px-4 py-3 sm:py-2.5 text-left hover:bg-cinza-850 transition-colors
                   ${i < visiveis.length - 1 ? "border-b border-cinza-850" : ""}`}>
-                <span className={`text-[10px] px-1.5 sm:px-2 py-0.5 rounded-full font-medium shrink-0 ${TIPO_LANC_BADGE[l.tipo]}`}>
+                <span className={`hidden sm:block text-[11px] px-2 py-0.5 rounded-full font-medium shrink-0 ${TIPO_LANC_BADGE[l.tipo]}`}>
                   {TIPO_LANC_LABEL[l.tipo]}
                 </span>
+                {l.produto
+                  ? <IconeProduto p={l.produto} className="w-9 h-9 text-[28px] sm:w-7 sm:h-7 sm:text-[22px]" />
+                  : <span className="w-9 sm:w-7 text-center text-xl leading-none shrink-0">🧾</span>}
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-1.5 text-xs text-cinza-50 min-w-0">
-                    {l.produto && <IconeProduto p={l.produto} size={20} />}
-                    <span className="truncate">{l.descricao || l.categoria || "—"}</span>
-                    {/* sem shrink-0: um nome de cliente longo empurrava o
-                        valor pra fora da linha no celular */}
-                    {l.pessoa && <span className="text-cinza-200 truncate">· {l.pessoa}</span>}
-                  </div>
-                  <div className="text-[10px] text-cinza-350 mt-0.5 truncate">
+                  <div className="text-sm sm:text-xs text-cinza-50 truncate">{l.descricao || l.categoria || "—"}</div>
+                  {l.pessoa && <div className="text-xs text-cinza-200 mt-0.5 truncate">{l.pessoa}</div>}
+                  <div className="text-xs sm:text-[11px] text-cinza-300 mt-0.5 truncate">
+                    <span className="sm:hidden">{TIPO_LANC_LABEL[l.tipo]} · </span>
                     {fmtDataCurta(l.data)}
                     {l.quantidade != null && (
                       <span> · {Number(l.quantidade).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} {l.produto?.unidade || ""}</span>
@@ -216,7 +215,7 @@ export default function AbaFinanceiro({ lancamentos, onNovaDespesa, onEditar }) 
                     {l.editado && <span className="text-roxo-400"> · editado</span>}
                   </div>
                 </div>
-                <span className={`font-mono tabular-nums text-xs font-semibold shrink-0
+                <span className={`tabular-nums text-sm sm:text-xs font-semibold shrink-0
                   ${l.tipo === "venda" ? "text-emerald-400" : "text-red-400"}`}>
                   {l.tipo === "venda" ? "+" : "−"}{fmtMoeda(l.valor)}
                 </span>

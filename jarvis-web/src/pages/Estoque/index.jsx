@@ -378,7 +378,7 @@ export default function Estoque() {
 
       {/* Toast */}
       {toast && (
-        <div className={`fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-[100] px-5 py-2.5 rounded-xl text-sm font-medium shadow-xl pointer-events-none
+        <div className={`fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-[100] w-max max-w-[calc(100vw-2rem)] text-center px-5 py-2.5 rounded-xl text-sm font-medium shadow-xl pointer-events-none
           ${toast.ok ? "bg-emerald-500 text-white" : "bg-red-500 text-white"}`}>
           {toast.msg}
         </div>
@@ -414,7 +414,7 @@ export default function Estoque() {
 
       {/* No celular a venda fica embaixo, ao alcance do polegar. */}
       {comAcoes && !loading && (
-        <div className="sm:hidden shrink-0 px-4 py-2.5 border-t border-cinza-800 bg-cinza-950">
+        <div className="sm:hidden shrink-0 px-4 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] border-t border-cinza-800 bg-cinza-950">
           <button onClick={() => abrirLote("venda")}
             className="w-full py-2.5 rounded-xl bg-roxo-700 active:bg-roxo-600 text-white text-sm font-semibold">
             💰 Nova venda
