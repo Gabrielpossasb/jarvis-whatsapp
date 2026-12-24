@@ -53,7 +53,7 @@ export default function Modal({ open, onClose, children, align = "center" }) {
   if (!montado) return null;
 
   return (
-    <div className={`fixed inset-0 z-50 flex ${align === "bottom" ? "items-end sm:items-center" : "items-center"} justify-center p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]`}
+    <div data-janela className={`fixed inset-0 z-50 flex ${align === "bottom" ? "items-end sm:items-center" : "items-center"} justify-center p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]`}
       style={area ? { top: area.top, height: area.height, bottom: "auto" } : undefined}>
       <div
         className={`fixed inset-0 bg-black/60 transition-opacity duration-200 ${visivel ? "opacity-100" : "opacity-0"}`}

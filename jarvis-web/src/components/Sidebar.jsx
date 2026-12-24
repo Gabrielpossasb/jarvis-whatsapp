@@ -2,8 +2,8 @@ import { useRef } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../contexts/useAuth";
 import IconeMenu from "./IconeMenu";
-import logo from "../assets/logo-transparent.png";
-import logoEstoque from "../assets/logo-polpa-santa-helena.png";
+import logo from "../assets/logo-transparent.webp";
+import logoEstoque from "../assets/logo-polpa-santa-helena.webp";
 
 const links = [
   { to: "/", icon: "chat", label: "Chat" },

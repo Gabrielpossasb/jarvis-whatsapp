@@ -21,7 +21,9 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png" />
 
     <!-- OneSignal -->
-    <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
+    <!-- async, não defer: com defer o app só começava depois de baixar este arquivo -->
+    <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" async></script>
+    <style>html { background: #0f0f13; }</style>
   </head>
   <body>
     <div id="root"></div>

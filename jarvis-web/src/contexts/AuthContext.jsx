@@ -2,19 +2,31 @@ import { useState, useEffect } from "react";
 import { AuthCtx } from "./AuthCtx";
 import { supabase, CHAVE_SESSAO } from "../lib/supabase";
 
-// `carregando` existe para não piscar a tela de login num refresh: o Supabase
-// restaura a sessão do localStorage de forma assíncrona, então nos primeiros
-// milissegundos a sessão é sempre null, mesmo com usuário logado.
+// Login guardado no aparelho. O Supabase só o entrega depois de renovar o token
+// pela internet, o que deixava o app parado no logo a cada abertura. Aqui ele
+// vale só para já mostrar a tela: quem protege os dados é o servidor, e toda
+// chamada espera o token renovado (lib/api.js e o próprio cliente do Supabase).
+function sessaoGuardada() {
+  try {
+    const s = JSON.parse(localStorage.getItem(CHAVE_SESSAO));
+    return s?.refresh_token && s?.user ? s : null;
+  } catch {
+    return null;
+  }
+}
+
+// `carregando` só acontece com um login guardado que não deu para ler.
 export function AuthProvider({ children }) {
-  const [sessao, setSessao] = useState(null);
-  const [carregando, setCarregando] = useState(true);
+  const [sessao, setSessao] = useState(sessaoGuardada);
+  const [carregando, setCarregando] = useState(!sessao);
 
   useEffect(() => {
     // Sem internet não dá para renovar o token e a sessão vem null, mas o login
     // continua guardado: esperar em vez de mandar a pessoa digitar a senha.
     const aplicar = s => {
-      setSessao(s);
-      setCarregando(!s && !!localStorage.getItem(CHAVE_SESSAO));
+      const guardada = s || sessaoGuardada();
+      setSessao(guardada);
+      setCarregando(!guardada && !!localStorage.getItem(CHAVE_SESSAO));
       // Pede ao navegador para não apagar o login quando faltar espaço.
       if (s) navigator.storage?.persist?.().catch(() => {});
     };

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useAuth } from "../contexts/useAuth";
-import logo from "../assets/logo-transparent.png";
+import logo from "../assets/logo-transparent.webp";
 
 export default function Login() {
   const { entrar } = useAuth();

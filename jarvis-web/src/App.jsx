@@ -1,22 +1,66 @@
-import { HashRouter, Routes, Route } from "react-router-dom";
-import { useState, useRef, useEffect } from "react";
+import { HashRouter, Routes, Route, useNavigate } from "react-router-dom";
+import { useState, useRef, useEffect, lazy, Suspense } from "react";
 import Sidebar from "./components/Sidebar";
 import Header from "./components/Header";
 import { HeaderProvider } from "./contexts/HeaderContext";
 import { AuthProvider } from "./contexts/AuthContext";
 import { useAuth } from "./contexts/useAuth";
 import Login from "./pages/Login";
-import logo from "./assets/logo-transparent.png";
+import logo from "./assets/logo-transparent.webp";
 import Chat from "./pages/Chat";
-import Tarefas from "./pages/Tarefas";
-import Gastos from "./pages/Gastos";
-import Financeiro from "./pages/Financeiro";
-import Estoque from "./pages/Estoque";
-import Faculdade from "./pages/Faculdade";
-import Configuracoes from "./pages/Configuracoes";
+import { acordarServidor } from "./lib/abertura";
+
+// O app abre no Chat; as outras telas vêm logo depois, com ele já na tela.
+const TELAS = {
+  tarefas: () => import("./pages/Tarefas"),
+  gastos: () => import("./pages/Gastos"),
+  financeiro: () => import("./pages/Financeiro"),
+  estoque: () => import("./pages/Estoque"),
+  faculdade: () => import("./pages/Faculdade"),
+  configuracoes: () => import("./pages/Configuracoes"),
+};
+// Internet caiu antes de a tela chegar: avisa, em vez de derrubar o app inteiro.
+const tela = buscar => lazy(() => buscar().catch(() => ({ default: TelaNaoAbriu })));
+const Tarefas = tela(TELAS.tarefas);
+const Gastos = tela(TELAS.gastos);
+const Financeiro = tela(TELAS.financeiro);
+const Estoque = tela(TELAS.estoque);
+const Faculdade = tela(TELAS.faculdade);
+const Configuracoes = tela(TELAS.configuracoes);
 
 const EDGE_WIDTH = 24;
 const SWIPE_THRESHOLD = 60;
+const AUSENCIA_MS = 10 * 60 * 1000;
+
+// Voltou para o app depois de um tempo fora: começa no Chat, pronto para anotar.
+// Com uma janela aberta não, para não perder o que estava sendo preenchido.
+function VoltaParaOChat() {
+  const navegar = useNavigate();
+
+  useEffect(() => {
+    let saiu = null;
+    const mudou = () => {
+      if (document.visibilityState === "hidden") { saiu = Date.now(); return; }
+      acordarServidor();
+      const fora = saiu ? Date.now() - saiu : 0;
+      saiu = null;
+      if (fora > AUSENCIA_MS && !document.querySelector("[data-janela]")) navegar("/");
+    };
+    document.addEventListener("visibilitychange", mudou);
+    return () => document.removeEventListener("visibilitychange", mudou);
+  }, [navegar]);
+
+  return null;
+}
+
+function TelaNaoAbriu() {
+  return (
+    <div className="flex-1 flex flex-col items-center justify-center gap-4 px-6 text-center text-sm text-cinza-200">
+      Não consegui abrir esta tela. Verifique a internet.
+      <button onClick={() => window.location.reload()} className="px-4 py-2.5 rounded-xl border border-cinza-700 text-roxo-400">Tentar de novo</button>
+    </div>
+  );
+}
 
 export default function App() {
   return (
@@ -81,6 +125,13 @@ function AppLogado() {
     return () => window.removeEventListener("jarvis:reset-chat", handler);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    acordarServidor();
+    const relogio = setTimeout(() => Object.values(TELAS).forEach(t => t().catch(() => {})), 1500);
+    return () => clearTimeout(relogio);
+  }, []);
+
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const onMenuClick = () => setSidebarOpen(v => !v);
   const touchStartRef = useRef(null);
@@ -108,6 +159,7 @@ function AppLogado() {
 
   return (
     <HashRouter>
+      <VoltaParaOChat />
       <HeaderProvider>
         <div className="flex h-dvh bg-cinza-950 text-cinza-50 overflow-hidden"
           style={{ fontFamily: "'DM Sans', system-ui, sans-serif", paddingTop: "env(safe-area-inset-top)" }}
@@ -120,6 +172,7 @@ function AppLogado() {
             {/* O fundo preenche a tela, mas o conteúdo não estica em monitor
                 largo. Mesma largura no Header, para os dois alinharem. */}
             <main className="flex-1 min-h-0 w-full max-w-6xl mx-auto flex flex-col overflow-hidden">
+              <Suspense fallback={<div className="flex-1 flex items-center justify-center text-sm text-cinza-350">Carregando...</div>}>
               <Routes>
                 <Route path="/" element={<Chat messages={chatMessages} setMessages={setChatMessages} />} />
                 <Route path="/tarefas" element={<Tarefas />} />
@@ -129,6 +182,7 @@ function AppLogado() {
                 <Route path="/faculdade" element={<Faculdade />} />
                 <Route path="/configuracoes" element={<Configuracoes />} />
               </Routes>
+              </Suspense>
             </main>
           </div>
         </div>
