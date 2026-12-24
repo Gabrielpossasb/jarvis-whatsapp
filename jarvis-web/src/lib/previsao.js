@@ -148,21 +148,22 @@ export function medias(gastos, atual) {
 }
 const ehDiaADia = g => ehGasto(g) && g.tipo !== "fixa" && !lerParcela(g) && !ehPagamentoDeFatura(g);
 
-// Com orçamento, o que já foi gasto na categoria consome o orçamento dela; gasto em
-// categoria sem orçamento soma por fora. Sem nenhum orçamento, vale a média.
-function preverDiaADia(planos, compras, media) {
-  if (!planos.length) return Math.max(media, somar(compras));
+// Dia a dia e ganhos: o que já foi lançado na categoria consome o plano dela; categoria
+// sem plano soma por fora. Sem nenhum plano, vale a média.
+function planoOuMedia(planos, lancados, media) {
+  if (!planos.length) return Math.max(media, somar(lancados));
   const porCategoria = new Map();
-  const de = c => porCategoria.get(c) || porCategoria.set(c, { plano: 0, gasto: 0 }).get(c);
+  const de = c => porCategoria.get(c) || porCategoria.set(c, { plano: 0, real: 0 }).get(c);
   for (const p of planos) de(p.categoria || "").plano += centavos(p.valor);
-  for (const g of compras) de(g.categoria || "").gasto += centavos(g.valor);
-  return [...porCategoria.values()].reduce((s, { plano, gasto }) => s + Math.max(plano, gasto), 0) / 100;
+  for (const g of lancados) de(g.categoria || "").real += centavos(g.valor);
+  return [...porCategoria.values()].reduce((s, { plano, real }) => s + Math.max(plano, real), 0) / 100;
 }
 
 export function preverMes(gastos, alvo, atual, planejadas = []) {
   const contas = contasPrevistas(gastos, alvo, atual, planejadas);
-  const orcamentos = planejadas.filter(p => p.tipo === "orcamento" && apareceEm(p, alvo)).map(p => paraConta(p, alvo))
+  const planos = tipo => planejadas.filter(p => p.tipo === tipo && apareceEm(p, alvo)).map(p => paraConta(p, alvo))
     .sort((a, b) => b.valor - a.valor);
+  const orcamentos = planos("orcamento"), ganhosPlanejados = planos("ganho");
   const lancados = gastos.filter(g => periodoDe(g) === alvo);
   const doMes = lancados.filter(g => ehGasto(g) && !ehPagamentoDeFatura(g));
   const total = tipo => somar(contas.filter(c => c.tipo === tipo));
@@ -171,11 +172,11 @@ export function preverMes(gastos, alvo, atual, planejadas = []) {
   const parcelas = somar([{ valor: total("parcela") }, ...doMes.filter(lerParcela)]);
   const fixas = somar([{ valor: total("fixa") }, ...doMes.filter(g => !lerParcela(g) && g.tipo === "fixa")]);
   // O que já foi lançado conta; o orçamento ou a média só completa o que falta.
-  const diaADia = preverDiaADia(orcamentos, doMes.filter(ehDiaADia), media.diaADia);
-  const ganhos = Math.max(media.ganhos, somar(lancados.filter(g => !ehGasto(g))));
+  const diaADia = planoOuMedia(orcamentos, doMes.filter(ehDiaADia), media.diaADia);
+  const ganhos = planoOuMedia(ganhosPlanejados, lancados.filter(g => !ehGasto(g)), media.ganhos);
   const certo = somar([{ valor: fixas }, { valor: parcelas }]);
   return {
-    contas, orcamentos, lancados, fixas, parcelas, certo, diaADia, ganhos, mesesDaMedia: media.meses, falta: somar(contas),
+    contas, orcamentos, ganhosPlanejados, lancados, fixas, parcelas, certo, diaADia, ganhos, mesesDaMedia: media.meses, falta: somar(contas),
     sobra: somar([{ valor: ganhos }, { valor: -certo }, { valor: -diaADia }]),
   };
 }

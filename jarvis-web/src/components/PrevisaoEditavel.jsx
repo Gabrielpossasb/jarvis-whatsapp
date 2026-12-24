@@ -20,7 +20,7 @@ export default function PrevisaoEditavel({ previsoes, periodo, atual, children }
   const fechar = () => setAberto(null);
 
   useEffect(() => {
-    supabase.from("categorias").select("nome").eq("tipo", "gasto").order("nome").then(({ data }) => setCategorias((data || []).map(c => c.nome)));
+    supabase.from("categorias").select("nome, tipo").in("tipo", ["gasto", "ganho"]).order("nome").then(({ data }) => setCategorias(data || []));
   }, []);
 
   useEffect(() => {
@@ -46,7 +46,8 @@ export default function PrevisaoEditavel({ previsoes, periodo, atual, children }
       )}
       {children(edicao)}
       <Modal open={!!aberto} onClose={fechar} align="bottom">
-        {conteudo?.nova && <NovaConta tipo={conteudo.nova} periodo={periodo} categorias={categorias} onFechar={fechar}
+        {conteudo?.nova && <NovaConta tipo={conteudo.nova} periodo={periodo}
+          categorias={categorias.filter(c => c.tipo === (conteudo.nova === "ganho" ? "ganho" : "gasto")).map(c => c.nome)} onFechar={fechar}
           onSalvar={async p => { if (await salvar(p)) fechar(); }} />}
         {conteudo?.conta && <EditorConta key={conteudo.conta.id + periodo} conta={salva || conteudo.conta} gravada={!!salva} periodo={periodo} atual={atual}
           pessoas={[...new Set(planejadas.flatMap(p => p.dividido_com || []))]} onSalvar={salvar} onFechar={fechar}

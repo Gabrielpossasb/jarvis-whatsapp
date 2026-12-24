@@ -77,8 +77,11 @@ export default function RelatorioPrevisao({ periodo, previsao: p, edicao }) {
   const fixas = juntar("fixa", g => !lerParcela(g) && g.tipo === "fixa");
   const parcelas = juntar("parcela", lerParcela);
   const compras = gastos.filter(g => !lerParcela(g) && g.tipo !== "fixa").map(doLancado).sort(maiorPrimeiro);
-  const media = p.mesesDaMedia === 1 ? "como no último mês fechado" : `média de ${p.mesesDaMedia} meses fechados`;
-  const planejado = p.orcamentos.length > 0;
+  const media = p.mesesDaMedia === 1 ? "conta do último mês fechado" : `média de ${p.mesesDaMedia} meses fechados`;
+  const temGanhos = p.ganhosPlanejados.length > 0, temOrcamento = p.orcamentos.length > 0;
+  const estimados = [!temGanhos && "Ganhos", !temOrcamento && "dia a dia"].filter(Boolean).join(" e ");
+  const origem = !estimados ? "Ganhos e dia a dia são os que você planejou."
+    : `${estimados[0].toUpperCase()}${estimados.slice(1)}: estimativa pela ${media}.`;
   const cortes = edicao?.cortes || [];
 
   if (!edicao && !p.certo && !p.mesesDaMedia && !gastos.length) {
@@ -96,22 +99,23 @@ export default function RelatorioPrevisao({ periodo, previsao: p, edicao }) {
             <div className="flex justify-between text-cinza-200"><span>Parcelas</span><span className="tabular-nums">{fmt(p.parcelas)}</span></div>
           </div>
         </div>
-        {p.mesesDaMedia > 0 && (
+        {(p.mesesDaMedia > 0 || temGanhos) && (
           <div className="bg-cinza-900 border border-dashed border-cinza-700 rounded-2xl p-4 sm:p-5">
-            <div className="text-xs text-cinza-200">{planejado ? "Ganhando como nos últimos meses" : "Se o mês for parecido com os últimos"}, {p.sobra < 0 ? "faltam" : "sobram"}</div>
+            <div className="text-xs text-cinza-200">{temGanhos ? "Se tudo sair como o planejado" : temOrcamento ? "Ganhando como nos últimos meses" : "Se o mês for parecido com os últimos"}, {p.sobra < 0 ? "faltam" : "sobram"}</div>
             <div className={`text-2xl font-semibold tabular-nums mt-1.5 ${p.sobra < 0 ? "text-red-400" : "text-emerald-400"}`}>{fmt(Math.abs(p.sobra))}</div>
             <div className="flex flex-col gap-1.5 mt-4 text-sm">
               <div className="flex justify-between text-cinza-200"><span>Ganhos</span><span className="tabular-nums">{fmt(p.ganhos)}</span></div>
               <div className="flex justify-between text-cinza-200"><span>Contas certas</span><span className="tabular-nums">− {fmt(p.certo)}</span></div>
               <div className="flex justify-between text-cinza-200"><span>Compras do dia a dia</span><span className="tabular-nums">− {fmt(p.diaADia)}</span></div>
             </div>
-            <div className="text-[11px] text-cinza-300 mt-3">{planejado ? `Ganhos são estimativa: ${media}. O dia a dia é o que você planejou.` : `Ganhos e dia a dia são estimativa: ${media}.`}</div>
+            <div className="text-[11px] text-cinza-300 mt-3">{origem}</div>
           </div>
         )}
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         <Grupo titulo="Contas fixas" linhas={fixas} onAdicionar={edicao && (() => edicao.nova("fixa"))} />
         <div className="flex flex-col gap-4">
+          <Grupo titulo="Ganhos planejados" linhas={p.ganhosPlanejados.map(daPrevista(edicao))} onAdicionar={edicao && (() => edicao.nova("ganho"))} />
           <Grupo titulo="Dia a dia planejado" linhas={p.orcamentos.map(daPrevista(edicao))} onAdicionar={edicao && (() => edicao.nova("orcamento"))} />
           <Grupo titulo="Parcelas" linhas={parcelas} />
         </div>

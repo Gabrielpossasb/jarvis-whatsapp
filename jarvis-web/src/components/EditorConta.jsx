@@ -19,6 +19,12 @@ function Escolha({ opcoes, valor, onChange }) {
   );
 }
 
+const NOVA = {
+  fixa: { titulo: "Nova conta", sub: "Luz, aluguel, empréstimo…" },
+  orcamento: { titulo: "Novo valor do dia a dia", sub: "Quanto você pretende gastar no mês" },
+  ganho: { titulo: "Novo ganho", sub: "Quanto você espera receber no mês" },
+};
+
 function Moldura({ titulo, sub, onFechar, children }) {
   return (
     <div role="dialog" aria-modal="true" aria-label={titulo}
@@ -52,6 +58,7 @@ export function EditorConta({ conta: p, gravada, periodo, atual, pessoas, onSalv
   const divisao = p.dividido_com || [];
   const inteiro = p.cortado ? Number(p.valor) : valorInteiro(p, periodo);
   const zerada = !p.cortado && p.ajustes?.[periodo] != null && Number(p.ajustes[periodo]) === 0;
+  const ganho = p.tipo === "ganho";
   const automatica = p.id.startsWith("fixa:");
   const nomes = [...new Set([...pessoas, ...divisao])];
 
@@ -76,7 +83,7 @@ export function EditorConta({ conta: p, gravada, periodo, atual, pessoas, onSalv
           {fmt(p.cortado ? valorNoMes({ ...p, cortado: false, ajustes: {}, inicio: null, fim: null }, periodo) : valorNoMes(p, periodo))}
         </div>
         {divisao.length > 0 && <div className="text-xs text-cinza-300 mt-1">{fmt(inteiro)} ÷ {divisao.length + 1} pessoas</div>}
-        {p.valor_antes != null && <div className="text-xs text-cinza-300 mt-1">Antes custava {fmt(p.valor_antes)}</div>}
+        {!ganho && p.valor_antes != null && <div className="text-xs text-cinza-300 mt-1">Antes custava {fmt(p.valor_antes)}</div>}
         {p.nota && <div className="text-xs text-cinza-200 mt-2">{p.nota}</div>}
       </div>
 
@@ -108,20 +115,22 @@ export function EditorConta({ conta: p, gravada, periodo, atual, pessoas, onSalv
       )}
 
       <div className="flex flex-col gap-2.5">
-        <button onClick={() => onSalvar({ ...p, cortado: !p.cortado })} className={p.cortado ? PRINCIPAL : DISCRETO}>
-          {p.cortado ? "Desfazer corte" : "Cortar da previsão"}
-        </button>
+        {!ganho && (
+          <button onClick={() => onSalvar({ ...p, cortado: !p.cortado })} className={p.cortado ? PRINCIPAL : DISCRETO}>
+            {p.cortado ? "Desfazer corte" : "Cortar da previsão"}
+          </button>
+        )}
         {!p.cortado && <button onClick={alternarMes} className={DISCRETO}>{zerada ? `Voltar a contar em ${mes}` : `Não contar só em ${mes}`}</button>}
         {gravada && (confirmando ? (
           <div className="border border-cinza-700 rounded-xl p-3">
-            <div className="text-sm text-cinza-100">{automatica ? "Apagar suas mudanças nesta conta? Ela volta a seguir o extrato." : "Excluir esta conta? Não dá para desfazer."}</div>
+            <div className="text-sm text-cinza-100">{automatica ? "Apagar suas mudanças nesta conta? Ela volta a seguir o extrato." : `Excluir ${ganho ? "este ganho" : "esta conta"}? Não dá para desfazer.`}</div>
             <div className="flex gap-2.5 mt-3">
               <button onClick={() => setConfirmando(false)} className={`${DISCRETO} flex-1`}>Cancelar</button>
               <button onClick={onExcluir} className="flex-1 py-2.5 rounded-xl text-sm font-semibold bg-red-500 hover:bg-red-600 text-white">{automatica ? "Apagar" : "Excluir"}</button>
             </div>
           </div>
         ) : (
-          <button onClick={() => setConfirmando(true)} className="py-2 text-sm text-red-400">{automatica ? "Apagar minhas mudanças" : "Excluir conta"}</button>
+          <button onClick={() => setConfirmando(true)} className="py-2 text-sm text-red-400">{automatica ? "Apagar minhas mudanças" : ganho ? "Excluir ganho" : "Excluir conta"}</button>
         ))}
       </div>
     </Moldura>
@@ -147,7 +156,7 @@ export function NovaConta({ tipo, periodo, categorias, onSalvar, onFechar }) {
   }
 
   return (
-    <Moldura titulo={tipo === "fixa" ? "Nova conta" : "Novo valor do dia a dia"} sub={tipo === "fixa" ? "Luz, aluguel, empréstimo…" : "Quanto você pretende gastar no mês"} onFechar={onFechar}>
+    <Moldura titulo={NOVA[tipo].titulo} sub={NOVA[tipo].sub} onFechar={onFechar}>
       <form onSubmit={salvar} className="flex flex-col gap-4">
         <label className="text-xs text-cinza-200 flex flex-col gap-1.5">Nome<input {...campo("nome")} maxLength={60} /></label>
         <div className="flex gap-2.5">

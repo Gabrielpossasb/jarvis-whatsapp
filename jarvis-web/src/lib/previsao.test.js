@@ -153,3 +153,13 @@ test("orçamento toma o lugar da média e é consumido pelo que já foi gasto", 
 test("lê valor digitado do jeito brasileiro", () => {
   assert.deepEqual(["1.234,56", "60,50", "60.50", "1.500", "R$ 300", "0", "", "abc", "-5", "1,2,3"].map(lerValor), [1234.56, 60.5, 60.5, 1500, 300, 0, null, null, null, null]);
 });
+
+test("ganho planejado toma o lugar da média e é consumido pelo que já entrou", () => {
+  const o = (nome, valor, categoria, extra) => plano(nome, valor, { tipo: "ganho", categoria, ...extra });
+  const e = (mes, valor, categoria) => g(mes, "ENTRADA", valor, { natureza: "ganho", tipo: "variavel", categoria });
+  const planos = [o("Entregas", 1600, "Entrega"), o("Ajuda", 100, "Pix", { fim: "2027-01" })], passado = e("2026-11", 900, "Entrega");
+  const ganhos = (l, alvo, p = planos) => preverMes([passado, ...l], alvo, "2026-12", p).ganhos;
+  assert.deepEqual([ganhos([], "2027-01", []), ganhos([], "2027-01"), ganhos([], "2027-02")], [900, 1700, 1600]);
+  assert.equal(ganhos([e("2027-01", 500, "Entrega"), e("2027-01", 200, "Pix"), e("2027-01", 50, "Outros")], "2027-01"), 1850);
+  assert.equal(preverMes([], "2027-01", "2026-12", planos).certo, 0);
+});
