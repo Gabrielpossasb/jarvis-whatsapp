@@ -70,7 +70,7 @@ Todos registrados por `executarComLog` (`services/cron-logs.js`), que grava cada
 | Job | Agendamento | O que faz |
 |---|---|---|
 | `resumo-diario` | hora configurável | Aulas, compromissos acadêmicos e tarefas do dia |
-| `lembrete-gastos` | hora configurável | Push lembrando de registrar os gastos |
+| `lembrete-gastos` | 21h | Push com o que já foi anotado no dia, lembrando do que faltou |
 | `lembretes` | a cada 5 min | Lembretes de tarefa com hora marcada |
 | `eventos-proximos` | 18:00 | Provas e atividades em 1, 3 e 7 dias |
 | `tarefas-vencidas` | 20:00 | Cobra o que venceu |

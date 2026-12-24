@@ -13,7 +13,6 @@ const { calcularLembretes, juntarChave } = require("../services/lembretes");
 const { notificar } = require("../services/notificar");
 const { executarComLog } = require("../services/cron-logs");
 const { limparEstadosAntigos } = require("../services/pending-states");
-const { enviarPush } = require("../services/push");
 
 const DIAS_NOME_PT = ["Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado"];
 const MAX_LINHAS_PUSH = 8;
@@ -206,6 +205,33 @@ async function avisarEventosProximos() {
   });
 }
 
+// ── Lembrete de anotar os gastos (21h) ────────────────────────────
+// À noite, quando o dia já aconteceu. Mostra o que já foi anotado, porque é
+// vendo o total que se percebe o que faltou.
+const HORA_LEMBRETE_GASTOS = 21;
+
+async function lembrarGastos() {
+  const { supabase } = require("../services/supabase");
+  const agr = agora();
+  const { data, error } = await supabase
+    .from("gastos").select("valor, natureza")
+    .eq("data", formatarData(agr)).eq("ano", agr.getFullYear());
+  // Sem conseguir consultar, o lembrete ainda vale: vai sem o total.
+  if (error) console.error("Lembrete de gastos sem o total do dia:", error.message);
+
+  const gastos = (data || []).filter(g => g.natureza !== "ganho");
+  if (gastos.length === 0) {
+    await notificar({ titulo: "💰 Gastou algo hoje?", corpo: "Toque e me conta. Ex: \"gastei 30 no posto\"" });
+    return;
+  }
+  const total = gastos.reduce((s, g) => s + Number(g.valor || 0), 0)
+    .toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  await notificar({
+    titulo: "💰 Faltou anotar algum gasto?",
+    corpo: `Hoje: ${gastos.length} ${gastos.length === 1 ? "gasto" : "gastos"}, R$ ${total}. Toque para completar.`,
+  });
+}
+
 // ── Tarefas vencidas às 20h ───────────────────────────────────────
 async function verificarTarefasVencidas() {
   const vencidas = await buscarTarefasVencidas();
@@ -297,7 +323,7 @@ function iniciarCronJobs(config = {}) {
   const tz = config.timezone || "America/Campo_Grande";
 
   _reagendar("resumo-diario",     `0 ${hora} * * *`,  () => executarComLog("resumo-diario", enviarResumoDiario), tz);
-  _reagendar("lembrete-gastos",   `0 ${hora} * * *`,  () => executarComLog("lembrete-gastos", () => enviarPush("💰 Lembrete JARVIS", "Não esquece de registrar seus gastos de hoje!")), tz);
+  _reagendar("lembrete-gastos",   `0 ${HORA_LEMBRETE_GASTOS} * * *`, () => executarComLog("lembrete-gastos", lembrarGastos), tz);
   _reagendar("lembretes",         "*/5 * * * *",      () => executarComLog("lembretes", verificarLembretes), tz);
   _reagendar("eventos-proximos",  "0 18 * * *",       () => executarComLog("eventos-proximos", avisarEventosProximos), tz);
   _reagendar("tarefas-vencidas",  "0 20 * * *",       () => executarComLog("tarefas-vencidas", verificarTarefasVencidas), tz);
@@ -306,7 +332,7 @@ function iniciarCronJobs(config = {}) {
   _reagendar("limpar-logs",       "5 0 * * *",        () => executarComLog("limpar-logs", limparLogsAntigos), tz);
   _reagendar("eventos-passados",  "10 0 * * *",       () => executarComLog("eventos-passados", concluirEventosPassados), tz);
 
-  console.log(`✅ Cron jobs: resumo/gastos ${hora}h | lembretes 5min | provas 18h | vencidas 20h | esquecidas seg 9h | limpeza 00:01/05 | eventos passados 00:10 [tz: ${tz}]`);
+  console.log(`✅ Cron jobs: resumo ${hora}h | gastos ${HORA_LEMBRETE_GASTOS}h | lembretes 5min | provas 18h | vencidas 20h | esquecidas seg 9h | limpeza 00:01/05 | eventos passados 00:10 [tz: ${tz}]`);
 }
 
 function atualizarCronJobs(config) {
@@ -323,6 +349,7 @@ async function recuperarAvisosPerdidos(config = {}) {
     ["resumo-diario", parseInt(config.hora_lembrete ?? "6", 10), enviarResumoDiario],
     ["eventos-proximos", 18, avisarEventosProximos],
     ["tarefas-vencidas", 20, verificarTarefasVencidas],
+    ["lembrete-gastos", HORA_LEMBRETE_GASTOS, lembrarGastos],
   ];
 
   for (const [nome, hora, fn] of diarios) {
@@ -342,5 +369,5 @@ async function recuperarAvisosPerdidos(config = {}) {
 module.exports = {
   iniciarCronJobs, atualizarCronJobs, recuperarAvisosPerdidos,
   // Exported for testing
-  verificarLembretes, avisarEventosProximos, enviarResumoDiario,
+  verificarLembretes, avisarEventosProximos, enviarResumoDiario, lembrarGastos,
 };

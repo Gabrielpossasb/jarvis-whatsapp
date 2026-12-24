@@ -381,8 +381,8 @@ export default function Configuracoes() {
           <div className="bg-cinza-850 border border-cinza-700 rounded-2xl p-4 flex flex-col gap-4">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <p className="text-sm font-medium text-cinza-50">Horário do resumo e lembrete</p>
-                <p className="text-xs text-cinza-200 mt-0.5">Resumo diário e lembrete de gastos</p>
+                <p className="text-sm font-medium text-cinza-50">Horário do resumo do dia</p>
+                <p className="text-xs text-cinza-200 mt-0.5">O lembrete de gastos chega às 21h</p>
               </div>
               <select
                 value={config.hora_lembrete}

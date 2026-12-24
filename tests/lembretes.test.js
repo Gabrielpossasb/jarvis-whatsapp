@@ -16,7 +16,7 @@ const { enviarMensagem } = require("../services/evolution");
 const { calcularLembretes, juntarChave } = require("../services/lembretes");
 const { invalidarCacheTarefas, buscarTarefasVencidas } = require("../services/tarefas");
 const { resolverData } = require("../utils/date");
-const { verificarLembretes, avisarEventosProximos, recuperarAvisosPerdidos } = require("../cron/jobs");
+const { verificarLembretes, avisarEventosProximos, recuperarAvisosPerdidos, lembrarGastos } = require("../cron/jobs");
 
 // 22/12/2026 é uma terça-feira
 const as = (h, m = 0) => new Date(2026, 11, 22, h, m);
@@ -145,6 +145,27 @@ describe("envio", () => {
     ] });
     await avisarEventosProximos();
     expect(enviarPush).toHaveBeenCalledWith("🎓 Provas e trabalhos chegando", "📝 Amanhã: P2 — Cálculo às 19:00\n📋 Em 7 dias: L3");
+  });
+});
+
+describe("lembrarGastos", () => {
+  test("sem gasto no dia, pergunta; ganho não conta como gasto", async () => {
+    mockTabelas({ gastos: [{ valor: 100, natureza: "ganho" }] });
+    await lembrarGastos();
+    expect(enviarPush.mock.calls[0][0]).toContain("Gastou algo hoje?");
+  });
+
+  test("com gastos no dia, mostra quantos e quanto", async () => {
+    mockTabelas({ gastos: [{ valor: 30, natureza: "gasto" }, { valor: "1200.5", natureza: null }] });
+    await lembrarGastos();
+    expect(enviarPush).toHaveBeenCalledWith(expect.stringContaining("Faltou"), expect.stringContaining("2 gastos, R$ 1.230,50"));
+  });
+
+  test("banco fora do ar não impede o lembrete", async () => {
+    const q = { select: () => q, eq: () => q, then: ok => Promise.resolve({ data: null, error: { message: "x" } }).then(ok) };
+    supabase.from.mockReturnValue(q);
+    await lembrarGastos();
+    expect(enviarPush).toHaveBeenCalledTimes(1);
   });
 });
 
