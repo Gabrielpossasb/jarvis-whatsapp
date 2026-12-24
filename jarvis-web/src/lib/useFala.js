@@ -9,6 +9,24 @@ const ERROS_MICROFONE = {
   NotReadableError: ["Microfone ocupado", "Outro programa pode estar usando o microfone. Feche-o e tente de novo."],
 };
 const VOLUME_DE_FALA = 0.02;
+const ESPERA_ARRUMAR_MS = 6000;
+
+// A IA do servidor tira hesitações e corrige palavras (handlers/fala.js). Sem
+// resposta a tempo, segue o que foi ouvido: melhor cru do que perdido.
+async function arrumar(original) {
+  const cru = { texto: original, original, duvida: null };
+  const corte = new AbortController();
+  const relogio = setTimeout(() => corte.abort(), ESPERA_ARRUMAR_MS);
+  try {
+    const res = await api("/api/fala/arrumar", { method: "POST", body: JSON.stringify({ texto: original }), signal: corte.signal });
+    const data = await res.json();
+    return res.ok && data.texto ? { texto: data.texto, original, duvida: data.duvida || null } : cru;
+  } catch {
+    return cru;
+  } finally {
+    clearTimeout(relogio);
+  }
+}
 
 // Avisa quando há voz no microfone, para a animação responder a quem fala.
 function vigiarVolume(stream, onFala) {
@@ -34,10 +52,11 @@ function vigiarVolume(stream, onFala) {
  * não funciona, grava o áudio e transcreve no servidor.
  *
  * Fases: "parado" → "segurando" (dedo no botão) → "travado" (mãos livres) →
- * "processando" (esperando o texto final) → "parado".
+ * "processando" (esperando o texto final) → "arrumando" (IA) → "parado".
  *
- * @param {(texto: string) => void} onEnviar - a pessoa mandou enviar
- * @param {(texto: string) => void} onRevisar - pediu para editar, ou a gravação acabou sozinha
+ * @param {(f: {texto: string, original: string}) => void} onEnviar - a pessoa mandou enviar
+ * @param {(f: {texto: string, original: string, duvida: string|null}) => void} onRevisar - pediu
+ *   para editar, a gravação acabou sozinha ou ficou dúvida num valor
  * @param {(titulo: string, corpo: string) => void} onAviso
  */
 export function useFala({ onEnviar, onRevisar, onAviso }) {
@@ -48,6 +67,7 @@ export function useFala({ onEnviar, onRevisar, onAviso }) {
   const faseRef = useRef("parado");
   const destinoRef = useRef(null); // "enviar" | "revisar", quando a pessoa encerra
   const fonteRef = useRef(null); // { parar, cancelar } de quem está captando
+  const vezRef = useRef(0); // muda ao sair da tela: resposta atrasada é ignorada
   const semDitadoRef = useRef(!ditadoDisponivel);
   const avisos = useRef({});
   useEffect(() => { avisos.current = { onEnviar, onRevisar, onAviso }; });
@@ -61,12 +81,18 @@ export function useFala({ onEnviar, onRevisar, onAviso }) {
     setFalando(false);
   }, [mudar]);
 
-  const entregar = useCallback(final => {
-    const destino = destinoRef.current;
+  const entregar = useCallback(async final => {
+    const destino = destinoRef.current, vez = ++vezRef.current;
+    fonteRef.current = null;
+    setTexto(final);
+    setFalando(false);
+    mudar("arrumando");
+    const resultado = await arrumar(final);
+    if (vez !== vezRef.current) return;
     encerrar();
-    if (destino === "enviar") avisos.current.onEnviar(final);
-    else avisos.current.onRevisar(final);
-  }, [encerrar]);
+    if (destino === "enviar" && !resultado.duvida) avisos.current.onEnviar(resultado);
+    else avisos.current.onRevisar(resultado);
+  }, [encerrar, mudar]);
 
   const falhar = useCallback((titulo, corpo) => {
     encerrar();
@@ -172,11 +198,13 @@ export function useFala({ onEnviar, onRevisar, onAviso }) {
 
   const cancelar = useCallback(() => {
     if (faseRef.current === "parado") return;
+    vezRef.current++;
     fonteRef.current?.cancelar();
     encerrar();
   }, [encerrar]);
 
   useEffect(() => () => {
+    vezRef.current++;
     fonteRef.current?.cancelar();
     fonteRef.current = null;
     faseRef.current = "parado";

@@ -9,9 +9,24 @@ import PainelFala from "../components/PainelFala";
 
 const ONESIGNAL_APP_ID = import.meta.env.VITE_ONESIGNAL_APP_ID;
 
+// O que o microfone ouviu, para conferir quando o texto arrumado parecer estranho.
+function TextoOuvido({ original }) {
+  const [aberto, setAberto] = useState(false);
+  return (
+    <div className="mt-1">
+      <button type="button" onClick={() => setAberto(a => !a)} aria-expanded={aberto}
+        className="py-2 -my-1 text-xs text-white/75 underline decoration-white/30 underline-offset-2">
+        {aberto ? "Esconder" : "Ver o que ouvi"}
+      </button>
+      {aberto && <div className="mt-1 text-xs text-white/75 italic">“{original}”</div>}
+    </div>
+  );
+}
+
 export default function Chat({ messages, setMessages }) {
   const { setCfg } = useHeader();
   const [input, setInput] = useState("");
+  const [falado, setFalado] = useState(null); // { original, duvida } do texto falado que está no campo
   const [loading, setLoading] = useState(false);
   const [preview, setPreview] = useState(null); // { base64, mimetype, name }
   const chatRef = useRef(null);
@@ -136,12 +151,13 @@ export default function Chat({ messages, setMessages }) {
     el.style.height = Math.min(el.scrollHeight, 150) + "px";
   }, [input]);
 
-  async function enviar(textoForcado) {
+  async function enviar(textoForcado, ouvido = textoForcado ? null : falado?.original) {
     if (!textoForcado && preview) { enviarArquivo(); return; }
     const texto = (textoForcado ?? input).trim();
     if (!texto || loading) return;
     setInput("");
-    setMessages(m => [...m, { role: "user", text: texto }]);
+    setFalado(null);
+    setMessages(m => [...m, { role: "user", text: texto, original: ouvido && ouvido !== texto ? ouvido : null }]);
     setLoading(true);
     try {
       const res = await api("/api/mensagem", {
@@ -160,6 +176,7 @@ export default function Chat({ messages, setMessages }) {
     if (!preview) return;
     const { base64, mimetype, name } = preview;
     setPreview(null);
+    setFalado(null);
     setMessages(m => [...m, {
       role: "user",
       text: input.trim() || name,
@@ -181,9 +198,10 @@ export default function Chat({ messages, setMessages }) {
   }
 
   const fala = useFala({
-    onEnviar: enviar,
-    onRevisar: texto => {
+    onEnviar: ({ texto, original }) => enviar(texto, original),
+    onRevisar: ({ texto, original, duvida }) => {
       setInput(texto);
+      setFalado({ original, duvida });
       setTimeout(() => textareaRef.current?.focus(), 50);
     },
     onAviso: showAlert,
@@ -286,6 +304,7 @@ export default function Chat({ messages, setMessages }) {
                 {!m.attachment && (
                   <span dangerouslySetInnerHTML={{ __html: formatarWhatsApp(m.text) }} />
                 )}
+                {m.original && <TextoOuvido original={m.original} />}
                 {m.attachment?.mimetype?.startsWith("image/") && m.text && (
                   <div className="mt-1 text-xs opacity-80">{m.text}</div>
                 )}
@@ -328,7 +347,7 @@ export default function Chat({ messages, setMessages }) {
       {/* Sugestões rápidas */}
       <div className="px-3 pt-2 pb-1 flex gap-2 overflow-x-auto no-scrollbar shrink-0">
         {["Tarefas de hoje", "Tarefas pendentes", "Gastos do mês"].map(s => (
-          <button key={s} onClick={() => setInput(s)}
+          <button key={s} onClick={() => { setInput(s); setFalado(null); }}
             className="text-xs px-3 py-1 rounded-full border border-cinza-700 text-cinza-200 hover:border-roxo-700 hover:text-roxo-400 transition-all whitespace-nowrap shrink-0">
             {s}
           </button>
@@ -351,6 +370,12 @@ export default function Chat({ messages, setMessages }) {
                   <button onClick={() => setPreview(null)} aria-label="Tirar arquivo" className="p-3 -m-3 text-cinza-200 hover:text-white text-xs shrink-0">✕</button>
                 </div>
               )}
+              {falado && (falado.duvida || falado.original !== input.trim()) && (
+                <div role="alert" className="px-4 pt-3 text-xs">
+                  {falado.duvida && <div className="font-medium text-amber-400">{falado.duvida}</div>}
+                  <div className="text-cinza-200 mt-0.5 line-clamp-3">Ouvi: “{falado.original}”</div>
+                </div>
+              )}
               <div className="flex items-end">
                 <button
                   onClick={() => { fileRef.current.value = ""; fileRef.current.click(); }}
@@ -361,7 +386,10 @@ export default function Chat({ messages, setMessages }) {
                 <textarea
                   ref={textareaRef}
                   value={input}
-                  onChange={e => setInput(e.target.value)}
+                  onChange={e => {
+                    setInput(e.target.value);
+                    if (!e.target.value.trim()) setFalado(null);
+                  }}
                   onKeyDown={e => {
                     // No celular o Enter quebra linha e só o botão envia; no desktop
                     // Enter envia e Shift+Enter quebra linha.
@@ -385,7 +413,7 @@ export default function Chat({ messages, setMessages }) {
 
           <BotaoFala fala={fala} temTexto={!!input.trim() || !!preview} onEnviar={() => enviar()} ocupado={loading} />
         </div>
-        <span role="status" className="sr-only">{fala.fase === "processando" ? "Transcrevendo" : gravando ? "Gravando" : ""}</span>
+        <span role="status" className="sr-only">{fala.fase === "arrumando" ? "Arrumando o texto" : fala.fase === "processando" ? "Transcrevendo" : gravando ? "Gravando" : ""}</span>
       </div>
       </div>
     </div>

@@ -25,7 +25,7 @@ export default function BotaoFala({ fala, temTexto, onEnviar, ocupado }) {
   const { fase } = fala;
   const segurando = fase === "segurando";
   const envia = temTexto || fase === "travado";
-  const processando = fase === "processando";
+  const processando = fase === "processando" || fase === "arrumando";
 
   // Segue o dedo direto no estilo: passar por estado a cada pixel engasga.
   const seguir = (x, y) => {
@@ -89,7 +89,7 @@ export default function BotaoFala({ fala, temTexto, onEnviar, ocupado }) {
       </div>
 
       <button type="button" disabled={ocupado || processando}
-        aria-label={processando ? "Transcrevendo" : envia ? "Enviar" : segurando ? "Gravando" : "Gravar áudio"}
+        aria-label={processando ? "Aguarde" : envia ? "Enviar" : segurando ? "Gravando" : "Gravar áudio"}
         onPointerDown={aoDescer} onPointerMove={aoMover} onPointerUp={aoSoltar} onPointerCancel={aoInterromper}
         // Clique sem ponteiro: teclado ou leitor de tela.
         onClick={e => { if (e.detail === 0) acionar(); }}

@@ -6,6 +6,7 @@ const express = require("express");
 const cors = require("cors");
 const { handleWebhook, handleWebChat, handleMensagemArquivo, handleTranscricaoAudio, handleExtratoUpload, handleExtratoConfirmar } = require("./handlers/webhook");
 const { buscarUsoOpenAI } = require("./services/usage");
+const { handleArrumarFala } = require("./handlers/fala");
 const { buscarConfig, salvarConfig } = require("./services/config");
 const { iniciarCronJobs, atualizarCronJobs, recuperarAvisosPerdidos } = require("./cron/jobs");
 const { supabase, supabaseAuth } = require("./services/supabase");
@@ -60,6 +61,7 @@ app.use("/api", autenticarWeb);
 app.post("/api/mensagem", handleWebChat);
 app.post("/api/mensagem/arquivo", handleMensagemArquivo);
 app.post("/api/audio/transcrever", handleTranscricaoAudio);
+app.post("/api/fala/arrumar", handleArrumarFala);
 app.post("/api/extrato/analisar", handleExtratoUpload);
 app.post("/api/extrato/confirmar", handleExtratoConfirmar);
 app.get("/api/uso", async (req, res) => {

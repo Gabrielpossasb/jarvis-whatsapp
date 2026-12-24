@@ -23,7 +23,7 @@ function Cronometro() {
 export default function PainelFala({ fala }) {
   const { fase, texto, ouvindo, falando } = fala;
   const travado = fase === "travado";
-  const situacao = fase === "processando" ? "Transcrevendo..." : ouvindo ? null : "Abrindo o microfone...";
+  const situacao = fase === "arrumando" ? "Arrumando..." : fase === "processando" ? "Transcrevendo..." : ouvindo ? null : "Abrindo o microfone...";
 
   return (
     <div className="px-2 py-1 flex flex-col justify-center min-h-[48px]">
@@ -35,9 +35,9 @@ export default function PainelFala({ fala }) {
             <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5" /></svg>
           </button>
         ) : (
-          <span className={`ml-3 w-2.5 h-2.5 shrink-0 rounded-full bg-red-500 ${ouvindo ? "motion-safe:animate-pulse" : "opacity-40"}`} />
+          <span className={`ml-3 w-2.5 h-2.5 shrink-0 rounded-full bg-red-500 ${fase === "processando" || fase === "arrumando" ? "hidden" : ouvindo ? "motion-safe:animate-pulse" : "opacity-40"}`} />
         )}
-        {situacao ? <span className="text-sm text-cinza-200">{situacao}</span> : <Cronometro />}
+        {situacao ? <span className={`text-sm text-cinza-200 ${fase === "arrumando" || fase === "processando" ? "ml-2 motion-safe:animate-pulse" : ""}`}>{situacao}</span> : <Cronometro />}
 
         {!situacao && travado && (
           <div aria-hidden="true" className="flex-1 min-w-0 h-5 flex items-center gap-[3px] overflow-hidden">
