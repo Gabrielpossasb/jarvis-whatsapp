@@ -23,79 +23,45 @@ const CAT_ABREV = {
 const FILTRO_VAZIO = { natureza: "Tudo", busca: "", tipos: [], contas: [], categorias: [] };
 const semAcento = s => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
-// ── Célula de categoria editável ──────────────────────────────────
-function CatCell({ gasto, categorias, onSalvar }) {
-  const [editando, setEditando] = useState(false);
+// Etiqueta que se edita no lugar: o select nativo fica invisível por cima, maior
+// que o desenho, então um toque já abre a lista do aparelho.
+function Etiqueta({ rotulo, nome, valor, opcoes, onSalvar, className = "", style }) {
   const [salvando, setSalvando] = useState(false);
-  const selectRef = useRef();
 
-  useEffect(() => { if (editando && selectRef.current) selectRef.current.focus(); }, [editando]);
-
-  async function salvar(novacat) {
-    if (novacat === gasto.categoria) { setEditando(false); return; }
+  async function salvar(novo) {
+    if (novo === valor) return;
     setSalvando(true);
-    await onSalvar(gasto.id, "categoria", novacat);
+    await onSalvar(novo);
     setSalvando(false);
-    setEditando(false);
-  }
-
-  if (editando) {
-    const doTipo = categorias.filter(c => c.tipo === (ehGanho(gasto) ? "ganho" : "gasto")).map(c => c.nome);
-    const opcoes = [...new Set([...doTipo, gasto.categoria].filter(Boolean))];
-    return (
-      <select ref={selectRef} defaultValue={gasto.categoria}
-        onChange={e => salvar(e.target.value)}
-        onBlur={() => setEditando(false)}
-        className="text-[10px] px-1.5 py-0.5 rounded border border-roxo-700 bg-cinza-850 text-cinza-50 outline-none w-full cursor-pointer"
-        style={{ maxWidth: 140 }}>
-        {opcoes.map(c => <option key={c} value={c}>{c}</option>)}
-      </select>
-    );
   }
 
   return (
-    <span onClick={() => setEditando(true)} title={`${gasto.categoria} — clique para editar`}
-      className="text-[11px] px-2 py-1 rounded-md w-fit max-w-full truncate cursor-pointer hover:opacity-70 transition-opacity"
-      style={{ background: `${corDaCategoria(gasto.categoria)}20`, color: corDaCategoria(gasto.categoria) }}>
-      {salvando ? "..." : (CAT_ABREV[gasto.categoria] || gasto.categoria || "Sem categoria")}
+    <span className="relative inline-flex min-w-0 w-fit max-w-full rounded-md hover:opacity-70 focus-within:ring-1 focus-within:ring-roxo-700 transition-opacity">
+      <span className={`text-[11px] px-2 py-1 rounded-md truncate ${className}`} style={style}>{salvando ? "..." : rotulo}</span>
+      <select value={valor || ""} onChange={e => salvar(e.target.value)} disabled={salvando} aria-label={nome} title={`${nome}: toque para mudar`}
+        className="absolute inset-x-0 -inset-y-2 w-full h-[calc(100%+1rem)] opacity-0 cursor-pointer bg-cinza-850 text-cinza-50">
+        {opcoes.map(([v, texto]) => <option key={v} value={v}>{texto}</option>)}
+      </select>
     </span>
   );
 }
 
-// ── Célula de tipo editável ───────────────────────────────────────
-function TipoCell({ gasto, onSalvar }) {
-  const [editando, setEditando] = useState(false);
-  const [salvando, setSalvando] = useState(false);
-  const selectRef = useRef();
-
-  useEffect(() => { if (editando && selectRef.current) selectRef.current.focus(); }, [editando]);
-
-  async function salvar(novo) {
-    if (novo === gasto.tipo) { setEditando(false); return; }
-    setSalvando(true);
-    await onSalvar(gasto.id, "tipo", novo);
-    setSalvando(false);
-    setEditando(false);
-  }
-
-  if (editando) {
-    return (
-      <select ref={selectRef} defaultValue={gasto.tipo || "variavel"}
-        onChange={e => salvar(e.target.value)}
-        onBlur={() => setEditando(false)}
-        className="text-[10px] px-1.5 py-0.5 rounded border border-roxo-700 bg-cinza-850 text-cinza-50 outline-none cursor-pointer">
-        <option value="fixa">Fixa</option>
-        <option value="variavel">Variável</option>
-      </select>
-    );
-  }
-
+function CatCell({ gasto, categorias, onSalvar }) {
+  const doTipo = categorias.filter(c => c.tipo === (ehGanho(gasto) ? "ganho" : "gasto")).map(c => c.nome);
+  const nomes = [...new Set([...doTipo, gasto.categoria].filter(Boolean))];
+  const opcoes = [...(gasto.categoria ? [] : [["", "Sem categoria"]]), ...nomes.map(n => [n, n])];
+  const cor = corDaCategoria(gasto.categoria);
   return (
-    <span onClick={() => setEditando(true)} title="Clique para editar"
-      className={`text-[11px] px-2 py-1 rounded-md w-fit cursor-pointer hover:opacity-70 transition-opacity
-        ${gasto.tipo === "fixa" ? "bg-orange-400/10 text-orange-400" : "bg-violet-400/10 text-violet-400"}`}>
-      {salvando ? "..." : gasto.tipo === "fixa" ? "Fixa" : "Var."}
-    </span>
+    <Etiqueta nome="Categoria" valor={gasto.categoria} opcoes={opcoes} onSalvar={v => onSalvar(gasto.id, "categoria", v)}
+      rotulo={CAT_ABREV[gasto.categoria] || gasto.categoria || "Sem categoria"} style={{ background: `${cor}20`, color: cor }} />
+  );
+}
+
+function TipoCell({ gasto, onSalvar }) {
+  const fixa = gasto.tipo === "fixa";
+  return (
+    <Etiqueta nome="Tipo" valor={fixa ? "fixa" : "variavel"} opcoes={[["fixa", "Fixa"], ["variavel", "Variável"]]} onSalvar={v => onSalvar(gasto.id, "tipo", v)}
+      rotulo={fixa ? "Fixa" : "Var."} className={fixa ? "bg-orange-400/10 text-orange-400" : "bg-violet-400/10 text-violet-400"} />
   );
 }
 
@@ -260,7 +226,7 @@ export default function Gastos() {
       subtitle: `${filtrados.length} ${filtrados.length === 1 ? "lançamento" : "lançamentos"}`,
       right: (
         <button onClick={() => setModalExtrato(true)}
-          className="flex items-center gap-2 px-4 py-1.5 bg-roxo-700 hover:bg-roxo-600 rounded-lg text-xs font-semibold text-white transition-colors shrink-0">
+          className="flex items-center gap-2 px-4 py-2.5 sm:py-1.5 bg-roxo-700 hover:bg-roxo-600 rounded-lg text-xs font-semibold text-white transition-colors shrink-0">
           Importar extrato
         </button>
       ),
@@ -344,7 +310,7 @@ export default function Gastos() {
 
       {/* Toast */}
       {toast && (
-        <div className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-[100] flex items-center gap-3 px-5 py-3 rounded-xl shadow-lg text-sm font-medium text-white transition-all animate-fade-in
+        <div className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-[100] w-max max-w-[calc(100vw-2rem)] flex items-center gap-3 px-5 py-3 rounded-xl shadow-lg text-sm font-medium text-white transition-all animate-fade-in
           ${toast.type === "error" ? "bg-red-500" : "bg-emerald-500"}`}>
           <span>{toast.type === "error" ? "✕" : "✓"}</span>
           {toast.message}
@@ -368,16 +334,16 @@ export default function Gastos() {
       {/* Modal extrato */}
       <Modal open={modalExtrato} onClose={fecharModalExtrato}>
         <div className="bg-cinza-900 border border-cinza-700 rounded-2xl w-full max-w-2xl mx-auto max-h-[85vh] flex flex-col">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-cinza-800">
+            <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-cinza-800 shrink-0">
               <div>
                 <div className="font-semibold">Importar Extrato</div>
                 <div className="text-xs text-cinza-350 mt-0.5">Anexe o PDF ou foto e descreva o contexto</div>
               </div>
               <button onClick={fecharModalExtrato}
-                className="text-cinza-200 hover:text-cinza-50 transition-colors text-lg">✕</button>
+                aria-label="Fechar" className="p-3 -m-3 text-cinza-200 hover:text-cinza-50 transition-colors text-lg">✕</button>
             </div>
 
-            <div className="flex-1 overflow-y-auto px-6 py-5">
+            <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-5">
               {!extratoResultado ? (
                 <div className="flex flex-col gap-4">
                   {/* Chip do arquivo selecionado */}
@@ -386,42 +352,34 @@ export default function Gastos() {
                       <span className="text-sm">{extratoArquivo.type.includes("pdf") ? "📄" : "🖼️"}</span>
                       <span className="text-xs text-roxo-400 truncate max-w-[260px]">{extratoArquivo.name}</span>
                       <button onClick={() => { setExtratoArquivo(null); fileRef.current.value = ""; }}
-                        className="text-cinza-200 hover:text-red-400 transition-colors text-xs ml-1">✕</button>
+                        aria-label="Tirar arquivo" className="p-3 -m-2 text-cinza-200 hover:text-red-400 transition-colors text-xs">✕</button>
                     </div>
                   )}
 
-                  {/* Input de texto + botão de anexo */}
-                  <div className="flex items-end gap-2 bg-cinza-950 border border-cinza-700 rounded-xl px-4 py-3 focus-within:border-roxo-700 transition-colors">
-                    <input ref={fileRef} type="file" accept=".pdf,image/*" className="hidden"
-                      onChange={e => e.target.files[0] && setExtratoArquivo(e.target.files[0])} />
-                    <textarea
-                      value={extratoTexto}
-                      onChange={e => setExtratoTexto(e.target.value)}
-                      onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && extratoArquivo) { e.preventDefault(); analisarExtrato(); } }}
-                      placeholder="Ex: fatura de junho, Nubank..."
-                      rows={2}
-                      className="flex-1 bg-transparent text-sm text-cinza-50 placeholder-cinza-350 outline-none resize-none"
-                    />
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button onClick={() => fileRef.current?.click()}
-                        title="Anexar arquivo"
-                        className="text-cinza-350 hover:text-roxo-400 transition-colors text-lg">
-                        📎
-                      </button>
-                      <button
-                        onClick={analisarExtrato}
-                        disabled={!extratoArquivo || extratoLoading}
-                        className="px-4 py-1.5 bg-roxo-700 hover:bg-roxo-600 disabled:opacity-30 disabled:cursor-not-allowed rounded-lg text-xs font-semibold text-white transition-colors">
-                        {extratoLoading ? (
-                          <span className="flex items-center gap-1.5">
-                            <span className="w-3 h-3 border border-white border-t-transparent rounded-full animate-spin inline-block" />
-                            Analisando...
-                          </span>
-                        ) : "Analisar →"}
-                      </button>
-                    </div>
-                  </div>
-                  <div className="text-[10px] text-cinza-300">PDF ou imagem · Nubank ou Mercado Pago · Enter para analisar</div>
+                  <input ref={fileRef} type="file" accept=".pdf,image/*" className="hidden"
+                    onChange={e => e.target.files[0] && setExtratoArquivo(e.target.files[0])} />
+                  {!extratoArquivo && (
+                    <button onClick={() => fileRef.current?.click()}
+                      className="w-full py-5 rounded-xl border border-dashed border-cinza-700 hover:border-roxo-700 text-sm text-cinza-100 transition-colors">
+                      Escolher arquivo
+                      <span className="block text-xs text-cinza-300 mt-1">PDF ou foto do Nubank ou Mercado Pago</span>
+                    </button>
+                  )}
+                  <textarea
+                    value={extratoTexto}
+                    onChange={e => setExtratoTexto(e.target.value)}
+                    onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && extratoArquivo) { e.preventDefault(); analisarExtrato(); } }}
+                    placeholder="Ex: fatura de junho, Nubank..."
+                    aria-label="Do que é este extrato"
+                    rows={2}
+                    className="w-full bg-cinza-950 border border-cinza-700 rounded-xl px-4 py-3 text-sm text-cinza-50 placeholder-cinza-350 outline-none focus:border-roxo-700 resize-none transition-colors"
+                  />
+                  <button
+                    onClick={analisarExtrato}
+                    disabled={!extratoArquivo || extratoLoading}
+                    className="self-stretch sm:self-end px-5 py-2.5 bg-roxo-700 hover:bg-roxo-600 disabled:opacity-30 disabled:cursor-not-allowed rounded-xl text-sm font-semibold text-white transition-colors">
+                    {extratoLoading ? "Analisando..." : "Analisar"}
+                  </button>
                 </div>
               ) : (
                 <div className="flex flex-col gap-4">
@@ -434,7 +392,7 @@ export default function Gastos() {
                           const novo = {};
                           extratoResultado.novas.forEach((_, i) => { novo[i] = !allSel; });
                           setSelecionadas(novo);
-                        }} className="text-xs text-roxo-700 hover:text-roxo-400">
+                        }} className="text-xs text-roxo-400 hover:text-roxo-300 p-3 -m-3">
                           {Object.values(selecionadas).every(v => v) ? "Desmarcar todas" : "Selecionar todas"}
                         </button>
                       </div>
@@ -455,16 +413,16 @@ export default function Gastos() {
                               </div>
                               <div className="flex-1 min-w-0">
                                 <div className="flex items-center gap-1.5">
-                                  {isGanho && <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-medium">GANHO</span>}
+                                  {isGanho && <span className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-medium">GANHO</span>}
                                   <span className="text-sm font-medium text-cinza-100 truncate">{t.descricao}</span>
                                 </div>
                                 <div className="text-xs text-cinza-200 mt-0.5">{t.data} · {iconeConta(contaDe(t))} {contaDe(t)}</div>
                               </div>
                               <div className="text-right shrink-0">
                                 <div className={`font-mono text-sm font-semibold ${isGanho ? "text-emerald-400" : "text-red-400"}`}>{isGanho ? "+" : ""}{fmt(t.valor)}</div>
-                                <div className="text-[10px] px-1.5 py-0.5 rounded mt-1"
+                                <div className="text-[11px] px-1.5 py-0.5 rounded mt-1 w-fit ml-auto"
                                   style={{ background: `${corDaCategoria(t.categoria)}20`, color: corDaCategoria(t.categoria) }}>
-                                  {t.categoria}
+                                  {CAT_ABREV[t.categoria] || t.categoria}
                                 </div>
                               </div>
                             </div>
@@ -477,7 +435,7 @@ export default function Gastos() {
                     <div>
                       <div className="flex items-center justify-between mb-3">
                         <div className="text-xs text-cinza-350 tracking-wider">⚠️ {extratoResultado.duplicatas.length} POSSÍVEIS DUPLICATAS</div>
-                        <span className="text-[10px] text-cinza-350">clique para incluir mesmo assim</span>
+                        <span className="text-xs text-cinza-300">toque para incluir mesmo assim</span>
                       </div>
                       <div className="flex flex-col gap-2">
                         {extratoResultado.duplicatas.map((t, i) => (
@@ -503,7 +461,7 @@ export default function Gastos() {
             </div>
 
             {extratoResultado && (
-              <div className="px-6 py-4 border-t border-cinza-800 flex items-center justify-between">
+              <div className="px-4 sm:px-6 py-3 sm:py-4 border-t border-cinza-800 shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <div className="text-xs text-cinza-200">
                   {Object.values(selecionadas).filter(v => v).length + Object.values(selecionadasDup).filter(v => v).length} selecionadas ·{" "}
                   {fmt(somar([
@@ -511,11 +469,11 @@ export default function Gastos() {
                     ...extratoResultado.duplicatas.filter((_, i) => selecionadasDup[i]),
                   ].filter(t => !ehGanho(t))))} em gastos
                 </div>
-                <div className="flex gap-3">
+                <div className="flex gap-2.5">
                   <button onClick={() => { setExtratoResultado(null); setSelecionadas({}); setSelecionadasDup({}); setExtratoArquivo(null); setExtratoTexto(""); if (fileRef.current) fileRef.current.value = ""; }}
-                    className="px-4 py-2 text-xs text-cinza-200 hover:text-cinza-50 transition-colors">Voltar</button>
+                    className="flex-1 sm:flex-none px-4 py-2.5 sm:py-2 rounded-lg border border-cinza-700 text-sm sm:text-xs text-cinza-200 hover:text-cinza-50 transition-colors">Voltar</button>
                   <button onClick={confirmarExtrato} disabled={confirmando}
-                    className="px-5 py-2 bg-roxo-700 hover:bg-roxo-600 disabled:opacity-50 rounded-lg text-xs font-semibold text-white transition-colors">
+                    className="flex-1 sm:flex-none px-5 py-2.5 sm:py-2 bg-roxo-700 hover:bg-roxo-600 disabled:opacity-50 rounded-lg text-sm sm:text-xs whitespace-nowrap font-semibold text-white transition-colors">
                     {confirmando ? "Adicionando..." : `Adicionar ${[...Object.values(selecionadas), ...Object.values(selecionadasDup)].filter(Boolean).length}`}
                   </button>
                 </div>

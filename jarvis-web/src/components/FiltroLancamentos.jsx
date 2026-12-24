@@ -67,11 +67,11 @@ export default function FiltroLancamentos({ filtro, onChange, contas, categorias
         <div className="flex flex-wrap items-center gap-2">
           {etiquetas.map(({ campo, v }) => (
             <button key={campo + v} onClick={() => mudar({ [campo]: alternar(filtro[campo], v) })} aria-label={`Remover filtro ${v}`}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs bg-roxo-700/13 text-roxo-400">
+              className="flex items-center gap-1.5 px-3 py-2.5 sm:py-1.5 rounded-full text-xs bg-roxo-700/13 text-roxo-400">
               {v} <span aria-hidden="true">✕</span>
             </button>
           ))}
-          <button onClick={limpar} className="px-2 py-1.5 text-xs text-cinza-200 hover:text-cinza-50">Limpar</button>
+          <button onClick={limpar} className="px-3 py-2.5 sm:py-1.5 text-xs text-cinza-200 hover:text-cinza-50">Limpar</button>
         </div>
       )}
 
@@ -79,7 +79,7 @@ export default function FiltroLancamentos({ filtro, onChange, contas, categorias
         <div className="bg-cinza-900 border border-cinza-700 rounded-2xl w-full max-w-md mx-auto flex flex-col max-h-[85dvh]">
           <div className="flex items-center justify-between px-5 py-4 border-b border-cinza-800 shrink-0">
             <span className="text-sm font-semibold text-cinza-50">Filtrar lançamentos</span>
-            <button onClick={() => setAberto(false)} aria-label="Fechar" className="text-cinza-200 hover:text-cinza-50 text-xl leading-none">✕</button>
+            <button onClick={() => setAberto(false)} aria-label="Fechar" className="p-3 -m-3 text-cinza-200 hover:text-cinza-50 text-xl leading-none">✕</button>
           </div>
           <div className="flex-1 min-h-0 overflow-y-auto px-5 py-5 flex flex-col gap-6">
             <Grupo titulo="Tipo" opcoes={["Fixa", "Variável"]} ativos={filtro.tipos} onAlternar={v => mudar({ tipos: alternar(filtro.tipos, v) })} />

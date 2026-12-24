@@ -13,7 +13,7 @@ function Escolha({ opcoes, valor, onChange }) {
     <div className="grid grid-cols-2 gap-1 p-1 bg-cinza-850 rounded-xl">
       {opcoes.map(([v, texto]) => (
         <button key={String(v)} type="button" onClick={() => onChange(v)} aria-pressed={valor === v}
-          className={`py-2 px-2 rounded-lg text-xs font-medium ${valor === v ? "bg-cinza-700 text-cinza-50" : "text-cinza-200"}`}>{texto}</button>
+          className={`py-2.5 px-2 rounded-lg text-xs font-medium ${valor === v ? "bg-cinza-700 text-cinza-50" : "text-cinza-200"}`}>{texto}</button>
       ))}
     </div>
   );
@@ -25,7 +25,7 @@ const NOVA = {
   ganho: { titulo: "Novo ganho", sub: "Quanto você espera receber no mês" },
 };
 
-function Moldura({ titulo, sub, onFechar, children }) {
+function Moldura({ titulo, sub, onFechar, rodape, children }) {
   return (
     <div role="dialog" aria-modal="true" aria-label={titulo}
       className="bg-cinza-900 border border-cinza-700 rounded-2xl w-full max-w-md mx-auto flex flex-col max-h-[85dvh]">
@@ -34,9 +34,10 @@ function Moldura({ titulo, sub, onFechar, children }) {
           <div className="text-base font-semibold text-cinza-50 break-words">{titulo}</div>
           {sub && <div className="text-xs text-cinza-300 mt-0.5">{sub}</div>}
         </div>
-        <button onClick={onFechar} aria-label="Fechar" className="p-2 -m-2 text-cinza-200 hover:text-cinza-50 text-lg leading-none">✕</button>
+        <button onClick={onFechar} aria-label="Fechar" className="p-3 -m-3 text-cinza-200 hover:text-cinza-50 text-lg leading-none">✕</button>
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto px-5 py-5 flex flex-col gap-6">{children}</div>
+      {rodape && <div className="px-5 py-3 border-t border-cinza-800 shrink-0 flex flex-col">{rodape}</div>}
     </div>
   );
 }
@@ -156,8 +157,9 @@ export function NovaConta({ tipo, periodo, categorias, onSalvar, onFechar }) {
   }
 
   return (
-    <Moldura titulo={NOVA[tipo].titulo} sub={NOVA[tipo].sub} onFechar={onFechar}>
-      <form onSubmit={salvar} className="flex flex-col gap-4">
+    <Moldura titulo={NOVA[tipo].titulo} sub={NOVA[tipo].sub} onFechar={onFechar}
+      rodape={<button type="submit" form="nova-conta" disabled={!pronto} className={PRINCIPAL}>Adicionar</button>}>
+      <form id="nova-conta" onSubmit={salvar} className="flex flex-col gap-4">
         <label className="text-xs text-cinza-200 flex flex-col gap-1.5">Nome<input {...campo("nome")} maxLength={60} /></label>
         <div className="flex gap-2.5">
           <label className="text-xs text-cinza-200 flex flex-col gap-1.5 flex-1 min-w-0">Valor<input {...campo("valor")} inputMode="decimal" placeholder="0,00" /></label>
@@ -167,7 +169,6 @@ export function NovaConta({ tipo, periodo, categorias, onSalvar, onFechar }) {
           <select {...campo("categoria")}><option value="">Escolha</option>{categorias.map(c => <option key={c} value={c}>{c}</option>)}</select>
         </label>
         <Escolha valor={soNesteMes} onChange={setSoNesteMes} opcoes={[[false, `De ${mes} em diante`], [true, `Só em ${mes}`]]} />
-        <button type="submit" disabled={!pronto} className={PRINCIPAL}>Adicionar</button>
       </form>
     </Moldura>
   );

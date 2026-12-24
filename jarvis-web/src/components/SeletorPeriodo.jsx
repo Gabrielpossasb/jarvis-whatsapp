@@ -18,7 +18,7 @@ export default function SeletorPeriodo({ opcoes, valor, onChange, rotulo }) {
   return (
     <div className="flex items-center w-full sm:w-72 bg-cinza-900 border border-cinza-800 rounded-2xl p-0.5">
       {seta(-1, "Período anterior", "m14.5 6-6 6 6 6")}
-      <div className="relative flex-1 min-w-0 text-center text-sm font-semibold text-cinza-50">
+      <div className="relative flex-1 min-w-0 self-stretch flex items-center justify-center gap-1 text-center text-sm font-semibold text-cinza-50">
         {valor && rotulo(valor)} <span className="text-cinza-300 text-xs">▾</span>
         <select value={valor} onChange={e => onChange(e.target.value)} aria-label="Escolher período"
           className="absolute inset-0 w-full h-full opacity-0 cursor-pointer bg-cinza-900 text-cinza-50">

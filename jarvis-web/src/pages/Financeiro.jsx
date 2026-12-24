@@ -71,7 +71,7 @@ function RelatorioAnual({ gastos }) {
                     <div className="flex-1 h-1 bg-cinza-700 rounded" />
                   )}
                 </div>
-                <span className="text-[9px] text-cinza-350">{mes.slice(0,3)}</span>
+                <span className="text-[10px] text-cinza-300">{mes.slice(0,3)}</span>
               </div>
             );
           })}
@@ -90,7 +90,28 @@ function RelatorioAnual({ gastos }) {
       </div>
 
       {/* Tabela resumo anual */}
-      <div className="bg-cinza-900 border border-cinza-800 rounded-xl overflow-hidden">
+      {/* No celular as cinco colunas não cabem: vira lista, só com os meses que têm lançamento. */}
+      <div className="sm:hidden bg-cinza-900 border border-cinza-800 rounded-xl overflow-hidden">
+        {[...resumo.filter(m => m.total > 0 || m.ganhos > 0),
+          { mes: "Total do ano", ganhos: totalGanhosAnual, fixas: totalFixas, variaveis: totalVariaveis, saldo: totalGanhosAnual - totalAnual }].map((m, i) => (
+          <div key={m.mes} className={`px-4 py-3.5 ${i > 0 ? "border-t border-cinza-800" : ""}`}>
+            <div className="flex justify-between gap-3 text-sm font-semibold">
+              <span className="text-cinza-50">{m.mes}</span>
+              <span className={`tabular-nums ${m.saldo >= 0 ? "text-emerald-400" : "text-red-400"}`}>{fmt(m.saldo)}</span>
+            </div>
+            <div className="grid grid-cols-3 gap-2 mt-2">
+              {[["Ganhos", m.ganhos, "text-emerald-400"], ["Fixas", m.fixas, "text-orange-400"], ["Variáveis", m.variaveis, "text-violet-400"]].map(([rotulo, valor, cor]) => (
+                <div key={rotulo} className="min-w-0">
+                  <div className="text-[11px] text-cinza-300">{rotulo}</div>
+                  <div className={`text-xs tabular-nums mt-0.5 ${cor}`}>{fmt(valor)}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="hidden sm:block bg-cinza-900 border border-cinza-800 rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
           <div style={{ minWidth: "560px" }}>
             <div className="grid px-4 py-2.5 border-b border-cinza-800 text-[10px] text-cinza-350 tracking-wider"
@@ -332,7 +353,7 @@ export default function Financeiro() {
         <div className="flex rounded-xl border border-cinza-700 overflow-hidden shrink-0">
           {[{ id: "mes", label: "Mensal" }, { id: "ano", label: "Anual" }].map(v => (
             <button key={v.id} onClick={() => setVisao(v.id)}
-              className={`px-4 py-2 text-xs font-medium transition-all
+              className={`px-4 py-2.5 sm:py-2 text-xs font-medium transition-all
                 ${visao === v.id ? "bg-roxo-700 text-white" : "text-cinza-200 hover:text-cinza-50"}`}>
               {v.label}
             </button>
