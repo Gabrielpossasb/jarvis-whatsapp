@@ -6,6 +6,7 @@ const { supabase } = require("../services/supabase");
 const { listarTodas } = require("../services/categorias");
 const { arrumarFalaIA } = require("../services/openai");
 const { conferirFala } = require("../utils/conferirFala");
+const { motivoFalha } = require("../utils/motivoFalha");
 
 const MAX_LETRAS = 2000;
 const CACHE_MS = 5 * 60 * 1000;
@@ -30,7 +31,8 @@ async function buscarVocabulario() {
 
 /**
  * Nunca falha: no pior caso devolve o que a pessoa disse, do jeito que veio.
- * @returns {Promise<{texto: string, duvida: string|null}>}
+ * `motivo` diz por que não arrumou, para o registro de uso.
+ * @returns {Promise<{texto: string, duvida: string|null, motivo?: string}>}
  */
 async function arrumarFala(original) {
   const cru = { texto: original, duvida: null };
@@ -44,14 +46,14 @@ async function arrumarFala(original) {
     const { texto, duvida } = await arrumarFalaIA(original, vocabulario);
     const arrumado = typeof texto === "string" ? texto.trim() : "";
     // Arrumar encurta ou mantém. Se cresceu muito, a IA respondeu ou inventou.
-    if (!arrumado || arrumado.length > original.length * 1.5 + 20) return cru;
+    if (!arrumado || arrumado.length > original.length * 1.5 + 20) return { ...cru, motivo: "resposta da IA vazia ou longa demais" };
     // Mexeu em número ou num "não": passou do limite. Fica o que foi dito.
     const mudou = conferirFala(original, arrumado);
-    if (mudou) { console.error("Fala arrumada recusada:", mudou); return cru; }
+    if (mudou) return { ...cru, motivo: `recusado: ${mudou}. A IA mandou: ${arrumado}` };
     return { texto: arrumado, duvida: (typeof duvida === "string" && duvida.trim()) || null };
   } catch (err) {
     console.error("Erro ao arrumar fala:", err.status || "", err.message);
-    return cru;
+    return { ...cru, motivo: motivoFalha(err) };
   }
 }
 

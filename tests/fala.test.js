@@ -63,7 +63,7 @@ describe("arrumarFala", () => {
 
   test("se a IA mexer num valor, vale o que foi dito", async () => {
     arrumarFalaIA.mockResolvedValue({ texto: "Gastei R$ 13 no posto.", duvida: null });
-    expect(await arrumarFala("gastei trinta no posto")).toEqual({ texto: "gastei trinta no posto", duvida: null });
+    expect(await arrumarFala("gastei trinta no posto")).toMatchObject({ texto: "gastei trinta no posto", duvida: null, motivo: expect.stringContaining("13") });
   });
 
   test("dúvida da IA chega à pessoa", async () => {
@@ -78,7 +78,7 @@ describe("arrumarFala", () => {
     ["texto inventado", () => arrumarFalaIA.mockResolvedValue({ texto: "Claro! ".repeat(20) })],
   ])("%s: segue o que foi dito", async (_, preparar) => {
     preparar();
-    expect(await arrumarFala("gastei trinta no posto")).toEqual({ texto: "gastei trinta no posto", duvida: null });
+    expect(await arrumarFala("gastei trinta no posto")).toEqual({ texto: "gastei trinta no posto", duvida: null, motivo: expect.any(String) });
   });
 
   test("confirmação curta não passa pela IA", async () => {

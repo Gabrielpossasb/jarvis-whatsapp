@@ -8,6 +8,7 @@ const { handleWebhook, handleWebChat, handleMensagemArquivo, handleTranscricaoAu
 const { buscarUsoOpenAI } = require("./services/usage");
 const { handleArrumarFala } = require("./handlers/fala");
 const { handleEscolherCategoria } = require("./handlers/categoria");
+const { registrarRota, handleRegistrar, handleListarRegistro } = require("./services/registro");
 const { buscarConfig, salvarConfig } = require("./services/config");
 const { iniciarCronJobs, atualizarCronJobs, recuperarAvisosPerdidos } = require("./cron/jobs");
 const { supabase, supabaseAuth } = require("./services/supabase");
@@ -59,11 +60,13 @@ async function autenticarWeb(req, res, next) {
 // O preflight não passa por aqui: o app.options acima responde antes.
 app.use("/api", autenticarWeb);
 
-app.post("/api/mensagem", handleWebChat);
-app.post("/api/mensagem/arquivo", handleMensagemArquivo);
-app.post("/api/audio/transcrever", handleTranscricaoAudio);
-app.post("/api/fala/arrumar", handleArrumarFala);
-app.post("/api/gastos/categoria", handleEscolherCategoria);
+app.post("/api/mensagem", registrarRota("chat"), handleWebChat);
+app.post("/api/mensagem/arquivo", registrarRota("arquivo"), handleMensagemArquivo);
+app.post("/api/audio/transcrever", registrarRota("transcrever áudio"), handleTranscricaoAudio);
+app.post("/api/fala/arrumar", registrarRota("arrumar fala"), handleArrumarFala);
+app.post("/api/gastos/categoria", registrarRota("categoria"), handleEscolherCategoria);
+app.post("/api/registro", handleRegistrar);
+app.get("/api/registro", handleListarRegistro);
 app.post("/api/extrato/analisar", handleExtratoUpload);
 app.post("/api/extrato/confirmar", handleExtratoConfirmar);
 app.get("/api/uso", async (req, res) => {

@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { useHeader } from "../contexts/useHeader";
 import Modal from "../components/Modal";
 import { api, JARVIS_URL } from "../lib/api";
+import { registroEmTexto } from "../lib/registro";
 
 const ONESIGNAL_APP_ID = import.meta.env.VITE_ONESIGNAL_APP_ID;
 
@@ -101,6 +102,7 @@ export default function Configuracoes() {
   const mesAtual = MESES[new Date().getMonth()];
   const [mesSelecionado, setMesSelecionado] = useState(mesAtual);
   const [exportando, setExportando] = useState(false);
+  const [copiando, setCopiando] = useState(false);
 
   // ── Modal ──
   const [modal, setModal] = useState(null);
@@ -299,6 +301,27 @@ export default function Configuracoes() {
       setModal({ titulo: "Erro", corpo: "Não foi possível exportar. Tente novamente." });
     }
     setExportando(false);
+  }
+
+  async function copiarRegistro() {
+    setCopiando(true);
+    let motivo = "Não consegui copiar. Tente de novo.", quantos = 0;
+    const buscar = async () => {
+      const res = await api("/api/registro");
+      const linhas = await res.json();
+      if (!res.ok) { motivo = linhas.erro || motivo; throw new Error(motivo); }
+      if (!linhas.length) { motivo = "Ainda não há mensagens registradas. Use o chat e volte aqui."; throw new Error(motivo); }
+      quantos = linhas.length;
+      return new Blob([registroEmTexto(linhas)], { type: "text/plain" });
+    };
+    try {
+      // O iPhone só deixa copiar durante o toque: a cópia começa já, e o texto chega depois.
+      await navigator.clipboard.write([new ClipboardItem({ "text/plain": buscar() })]);
+      setModal({ titulo: "Registro copiado", corpo: `${quantos} registros copiados. Agora é só colar na conversa.` });
+    } catch {
+      setModal({ titulo: "Registro", corpo: motivo });
+    }
+    setCopiando(false);
   }
 
   function confirmarLimparChat() {
@@ -586,6 +609,20 @@ export default function Configuracoes() {
                 <span className="text-[10px] text-cinza-350">Dashboard ↗</span>
               </a>
             ))}
+          </div>
+        </Secao>
+
+        {/* ── Diagnóstico ── */}
+        <Secao titulo="Diagnóstico">
+          <div className="bg-cinza-850 border border-cinza-700 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1 basis-52">
+              <p className="text-sm font-medium text-cinza-50">Registro das mensagens</p>
+              <p className="text-xs text-cinza-200 mt-0.5">O que você falou, como o texto ficou, a resposta e os erros, de todos os aparelhos. Some sozinho em 14 dias.</p>
+            </div>
+            <button onClick={copiarRegistro} disabled={copiando}
+              className="shrink-0 px-4 py-2.5 bg-cinza-800 border border-cinza-700 hover:border-roxo-700 disabled:opacity-50 rounded-xl text-sm font-semibold text-cinza-100 transition-colors">
+              {copiando ? "Copiando..." : "Copiar registro"}
+            </button>
           </div>
         </Secao>
 

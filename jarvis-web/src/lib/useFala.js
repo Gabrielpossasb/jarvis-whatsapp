@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { prepararAudio } from "./audio";
+import { registrar } from "./registro";
 import { ditadoDisponivel, ehIOS, iniciarDitado } from "./ditado";
 
 const ERROS_MICROFONE = {
@@ -116,6 +117,7 @@ export function useFala({ arrumarTexto = true, onEnviar, onRevisar, onAviso }) {
   }, [arrumarTexto, encerrar, mudar]);
 
   const falhar = useCallback((titulo, corpo) => {
+    registrar("voz falhou", { corpo }, titulo);
     encerrar();
     avisos.current.onAviso(titulo, corpo);
   }, [encerrar]);
@@ -124,6 +126,7 @@ export function useFala({ arrumarTexto = true, onEnviar, onRevisar, onAviso }) {
     mudar("processando");
     try {
       const { base64, mimetype, silencioso } = await prepararAudio(blob);
+      registrar("gravou áudio", { gravado: blob.type, bytes: blob.size, enviado: mimetype, silencioso, microfone });
       if (!valeu()) return;
       if (!base64 || silencioso) {
         falhar("Não ouvi nada", `O microfone${microfone ? ` "${microfone}"` : ""} não captou som. Confira se ele não está no mudo e se é o microfone certo nas configurações de som.`);
@@ -185,6 +188,7 @@ export function useFala({ arrumarTexto = true, onEnviar, onRevisar, onAviso }) {
       onInicio: () => setOuvindo(true),
       onFala: setFalando,
       onFim: ({ texto: final, erro }) => {
+        registrar("transcrição ao vivo", { texto: final, encerrada: destinoRef.current || "sozinha" }, erro);
         if (final) { entregar(final); return; }
         // Microfone bloqueado ou ausente não é defeito do ditado: a gravação abaixo
         // esbarra no mesmo problema e explica.

@@ -13,6 +13,7 @@ const { calcularLembretes, juntarChave } = require("../services/lembretes");
 const { notificar } = require("../services/notificar");
 const { executarComLog } = require("../services/cron-logs");
 const { limparEstadosAntigos } = require("../services/pending-states");
+const { limparRegistroAntigo } = require("../services/registro");
 
 const DIAS_NOME_PT = ["Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado"];
 const MAX_LINHAS_PUSH = 8;
@@ -310,6 +311,7 @@ async function limparLogsAntigos() {
   if (error) {
     throw error;
   }
+  await limparRegistroAntigo();
 }
 const _tarefas = {};
 
