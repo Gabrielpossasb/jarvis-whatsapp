@@ -21,13 +21,14 @@ function Cronometro() {
  * @param {object} fala - o que devolve `useFala`
  */
 export default function PainelFala({ fala }) {
-  const { fase, texto, ouvindo, falando } = fala;
+  const { fase, texto, ouvindo, falando, aoVivo } = fala;
   const travado = fase === "travado";
   const situacao = fase === "arrumando" ? "Arrumando..." : fase === "processando" ? "Transcrevendo..." : ouvindo ? null : "Abrindo o microfone...";
 
   return (
     <div className="px-2 py-1 flex flex-col justify-center min-h-[48px]">
       {texto && <div className="px-2 pt-1.5 max-h-24 overflow-y-auto flex flex-col-reverse"><p className="text-[16px] leading-snug text-cinza-50 break-words">{texto}</p></div>}
+      {!aoVivo && !situacao && <p className="px-2 pt-1.5 text-xs text-cinza-200">Gravando. O texto aparece quando você parar.</p>}
       <div className="flex items-center gap-2.5 h-10">
         {travado ? (
           <button type="button" onClick={fala.cancelar} aria-label="Descartar gravação"
@@ -54,9 +55,12 @@ export default function PainelFala({ fala }) {
           </span>
         )}
         {travado && (
-          <button type="button" onClick={() => fala.concluir("revisar")}
-            className="ml-auto shrink-0 px-3 h-10 rounded-full text-sm font-medium text-roxo-400 hover:text-roxo-300">
-            Editar
+          // Para e deixa o texto no campo; quem envia é o botão roxo.
+          <button type="button" onClick={() => fala.concluir("revisar")} aria-label="Parar"
+            className="ml-auto shrink-0 w-10 h-10 flex items-center justify-center rounded-full">
+            <span className="w-8 h-8 flex items-center justify-center rounded-full bg-cinza-700 hover:bg-cinza-600 transition-colors">
+              <span className="w-3 h-3 rounded-[3px] bg-cinza-50" />
+            </span>
           </button>
         )}
       </div>

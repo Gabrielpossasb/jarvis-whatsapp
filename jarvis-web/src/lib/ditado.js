@@ -20,7 +20,8 @@ const juntar = (...partes) => partes.map(p => p.trim()).filter(Boolean).join(" "
 
 // Chama onTexto a cada palavra reconhecida e onFim uma única vez, com
 // { texto, erro }. `erro` é o código da API ("not-allowed", "network"...) ou
-// "sem-resposta" quando o navegador tem a API mas ela nunca começa. onInicio
+// "sem-resposta" quando o navegador tem a API mas ela nunca começa, ou
+// "sem-texto" quando ela abre e não devolve palavra nenhuma. onInicio
 // avisa que o microfone abriu; onFala(true|false), se há alguém falando.
 export function iniciarDitado({ onTexto, onFim, onInicio, onFala }) {
   let rec = null;
@@ -86,6 +87,9 @@ export function iniciarDitado({ onTexto, onFim, onInicio, onFala }) {
       if (!sessao) silencios++;
       confirmado = juntar(confirmado, sessao);
       sessao = "";
+      // Abriu, a pessoa teve tempo de falar e não veio nada: em alguns aparelhos
+      // é sempre assim. Desiste logo, para quem chamou gravar de outro jeito.
+      if (ativo && !confirmado) return encerrar("sem-texto");
       if (ativo && silencios < MAX_SILENCIOS) abrir();
       else encerrar();
     };

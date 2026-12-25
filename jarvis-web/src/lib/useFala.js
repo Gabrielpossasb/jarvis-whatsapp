@@ -11,6 +11,19 @@ const ERROS_MICROFONE = {
 const VOLUME_DE_FALA = 0.02;
 const ESPERA_ARRUMAR_MS = 6000;
 
+// Aparelho em que a transcrição ao vivo não funciona: vai direto para a gravação,
+// senão o começo de toda fala se perderia na tentativa. Depois de uns dias tenta
+// de novo, porque pode ter sido só a internet.
+const CHAVE_SEM_DITADO = "jarvis-sem-ditado", DIAS_SEM_DITADO = 7;
+let semDitado = !ditadoDisponivel;
+try {
+  if (Date.now() - Number(localStorage.getItem(CHAVE_SEM_DITADO)) < DIAS_SEM_DITADO * 864e5) semDitado = true;
+} catch { /* sem armazenamento, tenta ao vivo */ }
+function desistirDoDitado(lembrar) {
+  semDitado = true;
+  try { if (lembrar) localStorage.setItem(CHAVE_SEM_DITADO, String(Date.now())); } catch { /* vale só até fechar */ }
+}
+
 // A IA do servidor tira hesitações e corrige palavras (handlers/fala.js). Sem
 // resposta a tempo, segue o que foi ouvido: melhor cru do que perdido.
 async function arrumar(original) {
@@ -33,6 +46,7 @@ function vigiarVolume(stream, onFala) {
   let ctx;
   try {
     ctx = new AudioContext();
+    ctx.resume().catch(() => {});
     const medidor = ctx.createAnalyser();
     ctx.createMediaStreamSource(stream).connect(medidor);
     const amostras = new Float32Array(medidor.fftSize);
@@ -65,11 +79,11 @@ export function useFala({ arrumarTexto = true, onEnviar, onRevisar, onAviso }) {
   const [texto, setTexto] = useState("");
   const [ouvindo, setOuvindo] = useState(false); // o microfone já abriu
   const [falando, setFalando] = useState(false);
+  const [aoVivo, setAoVivo] = useState(true); // falso: o texto só vem ao parar
   const faseRef = useRef("parado");
   const destinoRef = useRef(null); // "enviar" | "revisar", quando a pessoa encerra
   const fonteRef = useRef(null); // { parar, cancelar } de quem está captando
   const vezRef = useRef(0); // muda ao sair da tela: resposta atrasada é ignorada
-  const semDitadoRef = useRef(!ditadoDisponivel);
   const avisos = useRef({});
   useEffect(() => { avisos.current = { onEnviar, onRevisar, onAviso }; });
 
@@ -124,6 +138,7 @@ export function useFala({ arrumarTexto = true, onEnviar, onRevisar, onAviso }) {
   }, [entregar, falhar, mudar]);
 
   const gravar = useCallback(async () => {
+    setAoVivo(false);
     let cancelada = false, gravador = null, stream = null, pararVolume = () => {};
     const soltar = () => { pararVolume(); stream?.getTracks().forEach(t => t.stop()); };
     const fonte = {
@@ -161,20 +176,23 @@ export function useFala({ arrumarTexto = true, onEnviar, onRevisar, onAviso }) {
   }, [encerrar, falhar, transcrever]);
 
   const ditar = useCallback(() => {
+    setAoVivo(true);
     fonteRef.current = iniciarDitado({
       onTexto: setTexto,
       onInicio: () => setOuvindo(true),
       onFala: setFalando,
       onFim: ({ texto: final, erro }) => {
         if (final) { entregar(final); return; }
-        if (erro === "not-allowed") falhar(...ERROS_MICROFONE.NotAllowedError);
+        // Microfone bloqueado ou ausente não é defeito do ditado: a gravação abaixo
+        // esbarra no mesmo problema e explica.
+        const doMicrofone = erro === "not-allowed" || erro === "audio-capture";
+        if (!doMicrofone) desistirDoDitado(erro && erro !== "sem-texto");
+        // Ainda falando: continua, gravando. Depois desta chamada, porque o ditado
+        // pode falhar antes mesmo de devolver a fonte.
+        if (!destinoRef.current) { setOuvindo(false); setTimeout(() => { if (faseRef.current !== "parado") gravar(); }, 0); }
+        else if (erro === "not-allowed") falhar(...ERROS_MICROFONE.NotAllowedError);
         else if (erro === "audio-capture") falhar(...ERROS_MICROFONE.NotFoundError);
-        else if (erro) {
-          semDitadoRef.current = true;
-          // Depois desta chamada: o ditado pode falhar antes mesmo de devolver a fonte.
-          if (!destinoRef.current) { setOuvindo(false); setTimeout(() => { if (faseRef.current !== "parado") gravar(); }, 0); }
-          else falhar("Tente de novo", "A transcrição ao vivo não funciona neste aparelho. Na próxima, o texto aparece quando você terminar de gravar.");
-        } else falhar("Não ouvi nada", "Confira se o microfone não está no mudo e fale um pouco mais perto.");
+        else falhar("Não peguei o que você disse", "Tente de novo. Agora vou gravar o áudio e o texto aparece quando você parar.");
       },
     });
   }, [entregar, falhar, gravar]);
@@ -185,7 +203,7 @@ export function useFala({ arrumarTexto = true, onEnviar, onRevisar, onAviso }) {
     setTexto("");
     mudar("segurando");
     navigator.vibrate?.(12);
-    if (semDitadoRef.current) gravar(); else ditar();
+    if (semDitado) gravar(); else ditar();
   }, [ditar, gravar, mudar]);
 
   const travar = useCallback(() => {
@@ -214,5 +232,5 @@ export function useFala({ arrumarTexto = true, onEnviar, onRevisar, onAviso }) {
     faseRef.current = "parado";
   }, []);
 
-  return { fase, texto, ouvindo, falando, comecar, travar, concluir, cancelar };
+  return { fase, texto, ouvindo, falando, aoVivo, comecar, travar, concluir, cancelar };
 }
