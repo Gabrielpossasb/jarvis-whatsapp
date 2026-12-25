@@ -165,7 +165,7 @@ export default function Chat({ messages, setMessages }) {
         body: JSON.stringify({ texto }),
       });
       const data = await res.json();
-      setMessages(m => [...m, { role: "jarvis", text: data.texto || "Não consegui processar.", opcoes: data.opcoes || null }]);
+      setMessages(m => [...m, { role: "jarvis", text: data.texto || data.erro || "O servidor não respondeu como esperado. Tente de novo.", opcoes: data.opcoes || null }]);
     } catch {
       setMessages(m => [...m, { role: "jarvis", text: "Erro ao conectar. Tente novamente." }]);
     }
@@ -190,7 +190,7 @@ export default function Chat({ messages, setMessages }) {
         body: JSON.stringify({ base64, mimetype, texto: input.trim() }),
       });
       const data = await res.json();
-      setMessages(m => [...m, { role: "jarvis", text: data.texto || "Não consegui processar.", opcoes: data.opcoes || null }]);
+      setMessages(m => [...m, { role: "jarvis", text: data.texto || data.erro || "O servidor não respondeu como esperado. Tente de novo.", opcoes: data.opcoes || null }]);
     } catch {
       setMessages(m => [...m, { role: "jarvis", text: "Erro ao conectar. Tente novamente." }]);
     }

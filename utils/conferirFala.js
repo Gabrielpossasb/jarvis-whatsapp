@@ -4,7 +4,8 @@
 //
 // A IA arruma o texto falado, mas um valor trocado vira gasto errado no banco.
 // Aqui a conferência é por conta, não por IA: todo número do texto arrumado
-// precisa ter sido dito, e número ou "não" que sumiu precisa de um motivo.
+// precisa ter sido dito, e nenhum número nem "não" pode sumir. Quando a pessoa se
+// corrige ("50, não, 40"), os dois ficam: quem escolhe é o chat, em extrairDados.
 
 const { lerQuantidade } = require("./produtos");
 
@@ -20,7 +21,6 @@ const CENTENAS = {
 };
 const VALOR = { ...UNIDADES, ...DEZENAS, ...CENTENAS };
 
-const CORRECAO = /\b(nao|quer dizer|alias|digo|ou melhor|melhor dizendo|na verdade|corrigindo|errei|espera|perai|desculpa)\b/;
 const NEGACAO = /\b(nao|nunca|nem)\b/;
 
 const simples = s => String(s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -62,7 +62,7 @@ function lerNumeros(texto) {
 /**
  * @param {string} original - o que o microfone entendeu
  * @param {string} arrumado - o que a IA devolveu
- * @returns {string|null} o que a pessoa precisa conferir, ou null se está tudo certo
+ * @returns {string|null} o que mudou, ou null se está tudo certo
  */
 function conferirFala(original, arrumado) {
   const ditos = lerNumeros(original), escritos = lerNumeros(arrumado);
@@ -77,15 +77,14 @@ function conferirFala(original, arrumado) {
 
   // "um" é quase sempre artigo ("um lanche"): entrar ou sair não muda o sentido.
   const novo = escritos.find(n => n !== 1 && !aceitos.has(n) && !centavos.has(n));
-  if (novo !== undefined) return `Confira o número ${String(novo).replace(".", ",")}`;
+  if (novo !== undefined) return `número ${String(novo).replace(".", ",")} não foi dito`;
 
   const mantidos = new Set(escritos);
   for (const n of escritos) if (!aceitos.has(n)) for (const p of centavos.get(n) || []) mantidos.add(p);
   for (const n of escritos) if (n % 1 === 0.5) { mantidos.add(n - 0.5); mantidos.add(6); }
   const sumiu = ditos.filter(n => n !== 1 && !mantidos.has(n));
-  const cru = simples(original);
-  if (sumiu.length && !CORRECAO.test(cru)) return `Você disse ${String(sumiu[0]).replace(".", ",")}, e ele saiu do texto`;
-  if (!sumiu.length && NEGACAO.test(cru) && !NEGACAO.test(simples(arrumado))) return "Você disse \"não\", e ele saiu do texto";
+  if (sumiu.length) return `número ${String(sumiu[0]).replace(".", ",")} sumiu`;
+  if (NEGACAO.test(simples(original)) && !NEGACAO.test(simples(arrumado))) return "\"não\" sumiu";
   return null;
 }
 

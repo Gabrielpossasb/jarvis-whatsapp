@@ -30,19 +30,21 @@ function Conteudo({ alvo, categorias, onTrocar, onFechar }) {
     setRecado(null);
     setOpcoes([]);
     setOcupado(true);
-    let r = null;
+    let r = null, motivo = "Sem resposta do servidor.";
     try {
       const res = await api("/api/gastos/categoria", {
         method: "POST", signal: AbortSignal.timeout(12000),
         body: JSON.stringify({ texto: t, descricao: alvo.nome, valor: alvo.valor, natureza: alvo.ganho ? "ganho" : "gasto" }),
       });
-      if (res.ok) r = await res.json();
+      const data = await res.json();
+      if (res.ok) r = data;
+      else if (data.erro) motivo = data.erro;
     } catch { /* avisa abaixo */ }
     if (!aberta.current) return;
     if (r?.categoria) { await escolher(r.categoria); return; }
     setOcupado(false);
     setOpcoes(r?.opcoes || []);
-    setRecado(!r ? "Não consegui entender agora. Escolha na lista." : r.opcoes.length ? "Fiquei em dúvida. É uma destas?" : "Não achei uma categoria para isso. Escolha na lista.");
+    setRecado(!r ? `${motivo} Escolha na lista.` : r.opcoes.length ? "Fiquei em dúvida. É uma destas?" : "Não achei uma categoria para isso. Escolha na lista.");
   }
 
   const fala = useFala({

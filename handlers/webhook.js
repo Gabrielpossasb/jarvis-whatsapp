@@ -3,6 +3,7 @@
 // ─────────────────────────────────────────────
 
 const { CONFIG, MESES } = require("../config");
+const { motivoFalha } = require("../utils/motivoFalha");
 const { supabase } = require("../services/supabase");
 const { parsearContagemEstoque, normalizarNome, processarContagemEstoque } = require("./estoque");
 const { detectarEventoFaculdade, despacharEventoFaculdade, detectarPlanoFaculdadeDeArquivo, ddmm } = require("./faculdade");
@@ -885,8 +886,8 @@ async function handleWebChat(req, res) {
 
     res.json(resultado);
   } catch (err) {
-    console.error("Erro web chat:", err);
-    res.status(500).json({ erro: err.message });
+    console.error("Erro web chat:", err.status || err.code || "", err.message);
+    res.status(500).json({ erro: motivoFalha(err) });
   }
 }
 
@@ -915,7 +916,7 @@ async function handleMensagemArquivo(req, res) {
     res.json(resultado);
   } catch (err) {
     console.error("Erro mensagem arquivo:", err);
-    res.status(500).json({ erro: err.message });
+    res.status(500).json({ erro: motivoFalha(err) });
   }
 }
 
@@ -929,12 +930,7 @@ async function handleTranscricaoAudio(req, res) {
     // O erro do axios inteiro traria a chave da OpenAI nos headers para o log.
     const status = err.response?.status;
     console.error("Erro transcrição áudio:", status || "", err.response?.data?.error?.message || err.message);
-    const MOTIVOS = {
-      400: "A OpenAI não aceitou este áudio. Tente gravar de novo.",
-      401: "A chave da OpenAI foi recusada. Confira OPENAI_API_KEY no servidor.",
-      429: "A conta da OpenAI está sem crédito ou atingiu o limite de uso.",
-    };
-    res.status(500).json({ erro: MOTIVOS[status] || "O serviço de transcrição falhou. Tente de novo em instantes." });
+    res.status(500).json({ erro: status === 400 ? "A OpenAI não aceitou este áudio. Tente gravar de novo." : motivoFalha(err) });
   }
 }
 

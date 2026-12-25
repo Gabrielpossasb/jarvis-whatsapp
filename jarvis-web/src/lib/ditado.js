@@ -7,7 +7,7 @@ const Reconhecedor = typeof window !== "undefined"
   : undefined;
 const ehAndroid = /Android/i.test(navigator.userAgent);
 // No iPhone a API existe, mas não funciona no app instalado na tela de início.
-const ehIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent)
+export const ehIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent)
   || (navigator.userAgent.includes("Macintosh") && navigator.maxTouchPoints > 1);
 
 export const ditadoDisponivel = !!Reconhecedor && !ehIOS;

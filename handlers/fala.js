@@ -45,7 +45,10 @@ async function arrumarFala(original) {
     const arrumado = typeof texto === "string" ? texto.trim() : "";
     // Arrumar encurta ou mantém. Se cresceu muito, a IA respondeu ou inventou.
     if (!arrumado || arrumado.length > original.length * 1.5 + 20) return cru;
-    return { texto: arrumado, duvida: conferirFala(original, arrumado) || (typeof duvida === "string" && duvida.trim()) || null };
+    // Mexeu em número ou num "não": passou do limite. Fica o que foi dito.
+    const mudou = conferirFala(original, arrumado);
+    if (mudou) { console.error("Fala arrumada recusada:", mudou); return cru; }
+    return { texto: arrumado, duvida: (typeof duvida === "string" && duvida.trim()) || null };
   } catch (err) {
     console.error("Erro ao arrumar fala:", err.status || "", err.message);
     return cru;

@@ -5,6 +5,7 @@
 const { supabase } = require("../services/supabase");
 const { getCategorias } = require("../services/categorias");
 const { escolherCategoriaIA } = require("../services/openai");
+const { motivoFalha } = require("../utils/motivoFalha");
 
 const MAX_LETRAS = 500;
 const chave = s => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
@@ -48,7 +49,7 @@ async function handleEscolherCategoria(req, res) {
     res.json(escolhida && r.certeza === true ? { categoria: escolhida, opcoes: [] } : { categoria: null, opcoes });
   } catch (err) {
     console.error("Erro ao escolher categoria:", err.status || "", err.message);
-    res.status(500).json({ erro: "Não consegui entender agora. Escolha na lista." });
+    res.status(500).json({ erro: motivoFalha(err) });
   }
 }
 

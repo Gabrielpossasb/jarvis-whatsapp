@@ -52,6 +52,9 @@ CLASSIFICAÇÕES:
 - "alterar_tarefa": mudar data/hora/lembrete de uma tarefa existente (ex: "muda a data de X para Y", "muda o lembrete de X para toda sexta às 10h", "quero o horário de X às Y", "X às Y horas")
 - "extrato_texto": quando o usuário cola um texto de extrato bancário com múltiplas transações (ex: lista de gastos, histórico de pagamentos)
 - "nao_entendi": a mensagem não se encaixa com confiança em nenhuma classificação acima, está incompleta ou ambígua — NÃO force uma classificação só para responder algo; explique em "entendimento" o que faltou entender
+
+A mensagem pode ser fala transcrita. Se a pessoa se corrigir no meio, vale só a última versão: "gastei 50, não, foi 40 de gasolina" é UM gasto de 40; "amanhã, quer dizer, sexta" é sexta.
+
 CATEGORIAS DISPONÍVEIS: ${listaCategorias}
 Identifique a categoria automaticamente pelo contexto da tarefa ou gasto.
 
@@ -229,16 +232,16 @@ async function transcreverAudio(base64, mimetype) {
 // Só arruma, nunca responde nem interpreta: quem decide o que fazer é o
 // extrairDados, depois. O resultado passa por utils/conferirFala.js.
 async function arrumarFalaIA(texto, { categorias = [], produtos = [], disciplinas = [] } = {}) {
-  const prompt = `Você recebe a transcrição automática de uma pessoa falando em português do Brasil com o assistente dela. Reescreva como ela teria digitado.
+  const prompt = `Você recebe a transcrição automática de uma pessoa falando em português do Brasil com o assistente dela. Corrija só ortografia e sentido, deixando a frase como ela teria digitado.
 
 FAÇA:
 - Tire hesitações e repetições ("é", "né", "tipo", "no no").
 - Junte frases quebradas por pausas e coloque pontuação.
-- Se a pessoa se corrigir, fique só com a versão final ("trinta, não, quarenta" vira 40).
 - Troque palavras que o microfone claramente entendeu errado pela que faz sentido na frase, dando preferência aos nomes da lista abaixo.
 - Escreva valores e quantidades em algarismos: "trinta e cinco e noventa" em dinheiro vira "R$ 35,90".
 
 NUNCA:
+- Resolva uma correção que a pessoa fez. "Trinta, não, quarenta" continua com os dois valores e o "não": outra etapa decide qual vale.
 - Invente, some, converta ou complete valor, quantidade, nome, data ou horário. "Ontem" continua "ontem"; "às duas" continua "às duas".
 - Responda à pessoa, dê opinião ou acrescente informação.
 - Tire um "não" que muda o sentido, ou uma parte do pedido.
@@ -252,7 +255,7 @@ Nomes que ela usa:
 - Matérias da faculdade: ${disciplinas.join(", ") || "-"}
 
 Exemplos:
-"é gastei é trinta não quarenta reais no no posto" → {"texto":"Gastei R$ 40 no posto.","duvida":null}
+"é gastei é cinquenta não foi quarenta reais de de gasolina" → {"texto":"Gastei R$ 50, não, foi R$ 40 de gasolina.","duvida":null}
 "vendi duas poucas de morango pro joão" → {"texto":"Vendi 2 polpas de morango pro João.","duvida":null}
 "gastei quinze ou cinquenta na farmácia" → {"texto":"Gastei 15 ou 50 na farmácia.","duvida":"Foi R$ 15 ou R$ 50?"}
 "me lembra de não esquecer o remédio amanhã às oito" → {"texto":"Me lembra de não esquecer o remédio amanhã às oito.","duvida":null}

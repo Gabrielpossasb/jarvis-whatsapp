@@ -21,7 +21,7 @@ describe("lerNumeros", () => {
 
 describe("conferirFala aceita", () => {
   test.each([
-    ["é gastei é trinta não quarenta reais no no posto", "Gastei R$ 40 no posto."],
+    ["é gastei é cinquenta não foi quarenta reais de de gasolina", "Gastei R$ 50, não, foi R$ 40 de gasolina."],
     ["gastei trinta reais e cinquenta centavos", "Gastei R$ 30,50."],
     ["paguei quinze e noventa no lanche", "Paguei R$ 15,90 no lanche."],
     ["vendi duas poucas de morango e três de coco", "Vendi 2 polpas de morango e 3 de coco."],
@@ -37,6 +37,7 @@ describe("conferirFala desconfia", () => {
   test.each([
     ["gastei trinta no posto", "Gastei R$ 40 no posto.", "40"],
     ["gastei trinta no posto", "Gastei R$ 300 no posto.", "300"],
+    ["gastei cinquenta não foi quarenta de gasolina", "Gastei R$ 40 de gasolina.", "50"],
     ["gastei trinta e cinco", "Gastei R$ 30,05.", "30,05"],
     ["gastei vinte no posto e dez no mercado", "Gastei R$ 30.", "30"],
     ["gastei vinte no posto e dez no mercado", "Gastei R$ 20 no posto.", "10"],
@@ -60,9 +61,9 @@ describe("arrumarFala", () => {
     expect(arrumarFalaIA.mock.calls[0][1]).toEqual({ categorias: ["Moto"], produtos: ["Morango"], disciplinas: ["Cálculo"] });
   });
 
-  test("valor trocado vira dúvida mesmo com a IA segura", async () => {
+  test("se a IA mexer num valor, vale o que foi dito", async () => {
     arrumarFalaIA.mockResolvedValue({ texto: "Gastei R$ 13 no posto.", duvida: null });
-    expect((await arrumarFala("gastei trinta no posto")).duvida).toContain("13");
+    expect(await arrumarFala("gastei trinta no posto")).toEqual({ texto: "gastei trinta no posto", duvida: null });
   });
 
   test("dúvida da IA chega à pessoa", async () => {

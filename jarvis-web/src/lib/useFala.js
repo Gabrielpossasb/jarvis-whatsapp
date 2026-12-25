@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { prepararAudio } from "./audio";
-import { ditadoDisponivel, iniciarDitado } from "./ditado";
+import { ditadoDisponivel, ehIOS, iniciarDitado } from "./ditado";
 
 const ERROS_MICROFONE = {
   NotAllowedError: ["Microfone bloqueado", "O navegador não tem permissão para usar o microfone. Libere nas configurações do site (ícone ao lado do endereço) ou nas permissões do app e tente de novo."],
@@ -43,6 +43,9 @@ async function arrumar(original) {
 
 // Avisa quando há voz no microfone, para a animação responder a quem fala.
 function vigiarVolume(stream, onFala) {
+  // No iPhone, ouvir o microfone por dois caminhos ao mesmo tempo pode deixar a
+  // gravação muda. Lá a animação fica fixa, e a gravação com o microfone só para ela.
+  if (ehIOS) { onFala(true); return () => {}; }
   let ctx;
   try {
     ctx = new AudioContext();
